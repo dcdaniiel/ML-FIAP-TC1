@@ -30,8 +30,10 @@ data/processed/*
 models/*
 !models/.gitkeep
 
-# Experimentos
+# Experimentos (MLflow)
 mlruns/
+mlartifacts/
+mlflow.db
 logs/
 *.log
 
