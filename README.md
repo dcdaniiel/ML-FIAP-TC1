@@ -22,7 +22,8 @@ Uma operadora de telecomunicações está perdendo clientes. O objetivo é const
 │   ├── config.py       # caminhos, seed e constantes
 │   ├── data.py         # carga e limpeza
 │   ├── features.py     # pré-processamento
-│   ├── train.py        # treino e comparação de modelos
+│   ├── evaluate.py     # métricas de avaliação
+│   ├── train.py        # treino, comparação e registro no MLflow
 │   ├── predict.py      # inferência com o modelo campeão
 │   └── api/main.py     # FastAPI (/health, /predict)
 └── tests/              # pytest
@@ -47,6 +48,22 @@ uv sync --extra dev --extra notebooks
 Variáveis de ambiente opcionais estão em `.env.example`.
 
 ## Execução
+
+Treinar os modelos e registrar no MLflow:
+
+```bash
+uv run churn-train
+```
+
+O comando limpa a base, salva a versão tratada em `data/processed/`, treina o chute e a regressão logística (normal e balanceada) com validação cruzada, registra cada modelo como um run no MLflow e salva o campeão em `models/model.joblib`.
+
+Ver e comparar os runs:
+
+```bash
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+A interface fica em http://localhost:5000, no experimento `churn-telco`. O passo a passo comentado está em `notebooks/baseline_mlflow.ipynb`.
 
 Rodar a API localmente:
 
@@ -101,3 +118,5 @@ Seed global fixada em `churn.config.SEED` (42). Use `set_seed()` antes de qualqu
 
 - [ML Canvas](docs/ml_canvas.md)
 - [Model Card](docs/model_card.md)
+- [Formas de encoding](docs/formas_de_encoding.md)
+- [Métricas de avaliação](docs/metricas_de_avaliacao.md)

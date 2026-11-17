@@ -14,10 +14,23 @@ RAW_DATA_DIR = DATA_DIR / "raw"
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
 MODELS_DIR = ROOT_DIR / "models"
 
+RAW_DATA_PATH = RAW_DATA_DIR / "Telco-Customer-Churn.csv"
+PROCESSED_DATA_PATH = PROCESSED_DATA_DIR / "telco_churn_clean.csv"
+
 SEED = int(os.getenv("CHURN_SEED", "42"))
 MODEL_PATH = ROOT_DIR / os.getenv("CHURN_MODEL_PATH", "models/model.joblib")
 
 TARGET = "Churn"
+ID_COLUMN = "customerID"
+
+# Split e validação
+TEST_SIZE = 0.2
+CV_FOLDS = 5
+
+# MLflow: banco SQLite e artefatos na raiz do projeto, fora do git
+MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{ROOT_DIR / 'mlflow.db'}")
+MLFLOW_ARTIFACTS_DIR = ROOT_DIR / "mlruns"
+MLFLOW_EXPERIMENT_NAME = os.getenv("MLFLOW_EXPERIMENT_NAME", "churn-telco")
 
 
 def set_seed(seed: int = SEED) -> None:

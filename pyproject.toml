@@ -32,6 +32,7 @@ notebooks = [
 
 [project.scripts]
 churn-api = "churn.api.main:run"
+churn-train = "churn.train:main"
 
 [build-system]
 requires = ["hatchling"]
