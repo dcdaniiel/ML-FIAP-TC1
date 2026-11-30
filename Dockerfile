@@ -20,9 +20,9 @@ COPY src/ ./src/
 COPY models/ ./models/
 RUN uv sync --frozen --no-dev
 
-# Executa como usuário não-root (inclui /mlflow para o serviço de tracking)
+# Executa como usuário não-root (inclui /mlflow e /app/store para persistência)
 RUN useradd --create-home --shell /bin/bash appuser \
-    && mkdir -p /mlflow \
+    && mkdir -p /mlflow /app/store \
     && chown -R appuser:appuser /app /mlflow
 USER appuser
 

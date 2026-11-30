@@ -8,17 +8,19 @@ import uuid
 from functools import lru_cache
 from typing import Annotated, Any, Literal
 
-from fastapi import Body, FastAPI, HTTPException, Request, Response
+from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sklearn.pipeline import Pipeline
 
 from churn import __version__, config
+from churn.drift import PredictionStore, load_reference_profile
 from churn.observability import (
     HTTP_REQUESTS_IN_PROGRESS,
     MODEL_ERRORS_TOTAL,
     MODEL_LOADED_GAUGE,
     configure_logging,
     log_event,
+    observe_drift_and_quality,
     observe_http_request,
     observe_model_loaded,
     observe_prediction,
@@ -135,12 +137,43 @@ class HealthResponse(BaseModel):
 class PredictionResponse(BaseModel):
     """Resposta do endpoint de previsão de propensão a churn."""
 
+    prediction_id: str
     churn_probability: float = Field(ge=0.0, le=1.0)
     churn_prediction: bool
     risk_level: Literal["baixo", "médio", "alto"]
     threshold: float = Field(ge=0.0, le=1.0)
     model_name: str
     model_version: str
+
+
+class FeedbackRequest(BaseModel):
+    """Rótulo real (delayed ground truth) para fechar o loop de qualidade em produção."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "prediction_id": "pred-0123456789ab",
+                "actual_churn": True,
+                "is_control": False,
+            }
+        }
+    )
+
+    prediction_id: str = Field(min_length=4, description="ID retornado por POST /predict")
+    actual_churn: bool = Field(description="True se o cliente realmente cancelou, False se ficou")
+    is_control: bool = Field(
+        default=False,
+        description="True se o cliente pertence ao grupo controle (sem campanha de retenção)",
+    )
+
+
+class FeedbackResponse(BaseModel):
+    """Confirmação de registro de feedback real."""
+
+    status: str
+    prediction_id: str
+    actual_churn: bool
+    is_control: bool
 
 
 class LatencyPercentiles(BaseModel):
@@ -207,14 +240,41 @@ def _cached_artifacts(model_path_str: str) -> tuple[Pipeline, dict[str, Any]]:
     return model, metadata
 
 
+@lru_cache(maxsize=2)
+def _cached_store(db_path_str: str) -> PredictionStore:
+    """Mantém instância do PredictionStore por caminho de banco configurado."""
+    return PredictionStore(config.PREDICTION_STORE_PATH)
+
+
+def get_prediction_store() -> PredictionStore:
+    """Retorna o PredictionStore configurado atualmente."""
+    return _cached_store(str(config.PREDICTION_STORE_PATH))
+
+
+def get_reference_profile() -> dict[str, Any] | None:
+    """Carrega o perfil estatístico de referência junto ao modelo campeão."""
+    return load_reference_profile(config.MODEL_PATH.with_name("reference_profile.json"))
+
+
+def _refresh_drift_gauges(window_size: int = 1000) -> dict[str, Any]:
+    """Recalcula PSI e qualidade online e publica nos Gauges Prometheus."""
+    snapshot = get_prediction_store().compute_snapshot(
+        reference_profile=get_reference_profile(),
+        window_size=window_size,
+    )
+    observe_drift_and_quality(snapshot)
+    return snapshot
+
+
 def get_artifacts() -> tuple[Pipeline, dict[str, Any]]:
     """Obtém o modelo e os metadados do caminho configurado atualmente."""
     return _cached_artifacts(str(config.MODEL_PATH))
 
 
 def clear_model_cache() -> None:
-    """Limpa o cache em memória (útil para testes ou troca de modelo)."""
+    """Limpa os caches em memória (útil para testes ou troca de modelo)."""
     _cached_artifacts.cache_clear()
+    _cached_store.cache_clear()
 
 
 app = FastAPI(
@@ -348,7 +408,17 @@ def predict(
     result = predict_one(payload, model=model, threshold=threshold)
     inference_seconds = time.perf_counter() - start
     inference_ms = round(inference_seconds * 1000, 3)
+    prediction_id = f"pred-{uuid.uuid4().hex[:12]}"
 
+    get_prediction_store().record_prediction(
+        prediction_id=prediction_id,
+        model_name=model_name,
+        threshold=result["threshold"],
+        churn_probability=result["churn_probability"],
+        churn_prediction=result["churn_prediction"],
+        risk_level=result["risk_level"],
+        features=payload,
+    )
     observe_prediction(
         probability=result["churn_probability"],
         prediction=result["churn_prediction"],
@@ -362,6 +432,7 @@ def predict(
         logging.INFO,
         "prediction_served",
         request_id=getattr(request.state, "request_id", None),
+        prediction_id=prediction_id,
         model_name=model_name,
         churn_probability=result["churn_probability"],
         churn_prediction=result["churn_prediction"],
@@ -371,10 +442,61 @@ def predict(
     )
 
     return PredictionResponse(
+        prediction_id=prediction_id,
         **result,
         model_name=model_name,
         model_version=__version__,
     )
+
+
+@app.post(
+    "/feedback",
+    response_model=FeedbackResponse,
+    tags=["Observabilidade"],
+    summary="Registra rótulo real (ground truth) para acompanhar qualidade online",
+    responses={404: {"description": "prediction_id não encontrado no PredictionStore"}},
+)
+def record_feedback(request: Request, feedback: FeedbackRequest) -> FeedbackResponse:
+    """Associa o desfecho real (`actual_churn`) a uma predição prévia para métricas no tempo."""
+    updated = get_prediction_store().record_feedback(
+        prediction_id=feedback.prediction_id,
+        actual_churn=feedback.actual_churn,
+        is_control=feedback.is_control,
+    )
+    if not updated:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Predição '{feedback.prediction_id}' não encontrada.",
+        )
+
+    _refresh_drift_gauges()
+    log_event(
+        logger,
+        logging.INFO,
+        "feedback_recorded",
+        request_id=getattr(request.state, "request_id", None),
+        prediction_id=feedback.prediction_id,
+        actual_churn=feedback.actual_churn,
+        is_control=feedback.is_control,
+    )
+    return FeedbackResponse(
+        status="recorded",
+        prediction_id=feedback.prediction_id,
+        actual_churn=feedback.actual_churn,
+        is_control=feedback.is_control,
+    )
+
+
+@app.get(
+    "/monitoring/drift",
+    tags=["Observabilidade"],
+    summary="Calcula PSI (Score + Data Drift) e qualidade real online (ROC-AUC, Recall, F1)",
+)
+def monitoring_drift(
+    window_size: int = Query(default=1000, ge=10, le=50000),
+) -> dict[str, Any]:
+    """Retorna PSI por score/feature contra o treino e métricas reais sobre rótulos recebidos."""
+    return _refresh_drift_gauges(window_size=window_size)
 
 
 @app.get(
@@ -385,6 +507,7 @@ def predict(
 )
 def metrics_prometheus() -> Response:
     """Endpoint coletado pelo Prometheus para alimentar os dashboards no Grafana."""
+    _refresh_drift_gauges()
     payload, content_type = prometheus_payload()
     return Response(content=payload, media_type=content_type)
 

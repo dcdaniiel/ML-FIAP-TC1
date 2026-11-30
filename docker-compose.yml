@@ -9,8 +9,11 @@ services:
       - "8000:8000"
     environment:
       CHURN_MODEL_PATH: /app/models/model.joblib
+      CHURN_PREDICTION_STORE_PATH: /app/store/predictions.db
       CHURN_SEED: "42"
       CHURN_LOG_LEVEL: INFO
+    volumes:
+      - api_store:/app/store
     networks:
       - churn-net
     restart: unless-stopped
@@ -89,4 +92,5 @@ networks:
     driver: bridge
 
 volumes:
+  api_store:
   mlflow_data:

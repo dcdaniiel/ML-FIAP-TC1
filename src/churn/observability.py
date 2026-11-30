@@ -112,6 +112,24 @@ INPUT_INTERNET_SERVICE_TOTAL = Counter(
     "Contagem de serviços de internet recebidos em produção (top-2 feature de drift).",
     ["internet_service"],
 )
+SCORE_PSI_GAUGE = Gauge(
+    "churn_score_psi",
+    "Population Stability Index (PSI) da probabilidade de churn vs. baseline do treino.",
+)
+FEATURE_PSI_GAUGE = Gauge(
+    "churn_feature_psi",
+    "Population Stability Index (PSI) de data drift por feature vs. baseline do treino.",
+    ["feature"],
+)
+ONLINE_QUALITY_GAUGE = Gauge(
+    "churn_online_quality_metric",
+    "Métricas reais de qualidade em produção calculadas sobre rótulos recebidos via feedback.",
+    ["metric"],
+)
+LABELED_PREDICTIONS_GAUGE = Gauge(
+    "churn_labeled_predictions_total",
+    "Quantidade de predições na janela atual com rótulo real (ground truth) confirmado.",
+)
 
 
 class JsonFormatter(logging.Formatter):
@@ -319,6 +337,25 @@ def observe_prediction(
                 internet_service=str(features["InternetService"])
             ).inc()
     tracker.record_prediction(risk_level=risk_level, churn_prediction=prediction)
+
+
+def observe_drift_and_quality(snapshot: dict[str, Any]) -> None:
+    """Atualiza os Gauges Prometheus de PSI (drift) e qualidade real online."""
+    score_psi = snapshot.get("score_drift", {}).get("psi")
+    if isinstance(score_psi, (int, float)):
+        SCORE_PSI_GAUGE.set(float(score_psi))
+
+    for feature, info in snapshot.get("feature_drift", {}).items():
+        psi_val = info.get("psi")
+        if isinstance(psi_val, (int, float)):
+            FEATURE_PSI_GAUGE.labels(feature=feature).set(float(psi_val))
+
+    quality = snapshot.get("online_quality", {})
+    labeled_count = quality.get("labeled_count", 0)
+    LABELED_PREDICTIONS_GAUGE.set(float(labeled_count))
+    for metric_name, value in quality.get("metrics", {}).items():
+        if isinstance(value, (int, float)):
+            ONLINE_QUALITY_GAUGE.labels(metric=metric_name).set(float(value))
 
 
 def prometheus_payload() -> tuple[bytes, str]:
