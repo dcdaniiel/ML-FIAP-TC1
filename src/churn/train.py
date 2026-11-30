@@ -34,6 +34,7 @@ from sklearn.tree import BaseDecisionTree
 
 from churn import config
 from churn.data import clean, load_raw, save_processed, split
+from churn.drift import build_reference_profile, save_reference_profile
 from churn.evaluate import CV_SCORING, compute_metrics, find_best_threshold
 from churn.features import FEATURE_COLUMNS, build_preprocessor
 
@@ -252,6 +253,14 @@ def run_training() -> pd.DataFrame:
         "trained_at_utc": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     config.MODEL_METADATA_PATH.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+
+    reference_profile = build_reference_profile(
+        X_train=X_train,
+        oof_proba=oof_proba,
+        champion_model=champion,
+        threshold=optimal_threshold,
+    )
+    save_reference_profile(reference_profile, config.MODEL_PATH.with_name("reference_profile.json"))
 
     return summary
 

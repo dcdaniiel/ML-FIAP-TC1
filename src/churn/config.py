@@ -23,6 +23,10 @@ SEED = int(os.getenv("CHURN_SEED", "42"))
 MODEL_PATH = ROOT_DIR / os.getenv("CHURN_MODEL_PATH", "models/model.joblib")
 MODEL_METADATA_PATH = MODEL_PATH.with_name("metadata.json")
 FAIRNESS_REPORT_PATH = MODEL_PATH.with_name("fairness_report.json")
+REFERENCE_PROFILE_PATH = MODEL_PATH.with_name("reference_profile.json")
+PREDICTION_STORE_PATH = Path(
+    os.getenv("CHURN_PREDICTION_STORE_PATH", str(ROOT_DIR / "data" / "predictions.db"))
+)
 DEFAULT_THRESHOLD = 0.5
 LOG_LEVEL = os.getenv("CHURN_LOG_LEVEL", "INFO").upper()
 

@@ -1,0 +1,118 @@
+{
+  "champion_model": "random_forest",
+  "threshold": 0.35,
+  "n_train": 5634,
+  "created_at_utc": "2026-11-30T03:17:21+00:00",
+  "score": {
+    "edges": [
+      0.0,
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "proportions": [
+      0.340788,
+      0.160277,
+      0.112176,
+      0.102059,
+      0.086262,
+      0.079695,
+      0.061945,
+      0.046503,
+      0.010295,
+      0.0
+    ],
+    "mean": 0.2657
+  },
+  "numeric_features": {
+    "tenure": {
+      "edges": [
+        0.0,
+        6.0,
+        12.0,
+        24.0,
+        36.0,
+        48.0,
+        60.0,
+        72.0
+      ],
+      "proportions": [
+        0.192048,
+        0.098687,
+        0.149805,
+        0.124601,
+        0.108271,
+        0.115903,
+        0.210685
+      ],
+      "median": 29.0
+    },
+    "MonthlyCharges": {
+      "edges": [
+        0.0,
+        30.0,
+        50.0,
+        70.0,
+        85.0,
+        100.0,
+        130.0
+      ],
+      "proportions": [
+        0.233227,
+        0.092119,
+        0.161697,
+        0.197551,
+        0.183706,
+        0.1317
+      ],
+      "median": 70.5
+    }
+  },
+  "categorical_features": {
+    "Contract": {
+      "categories": [
+        "Month-to-month",
+        "One year",
+        "Two year"
+      ],
+      "proportions": [
+        0.550586,
+        0.2082,
+        0.241214
+      ]
+    },
+    "InternetService": {
+      "categories": [
+        "DSL",
+        "Fiber optic",
+        "No"
+      ],
+      "proportions": [
+        0.343805,
+        0.440717,
+        0.215477
+      ]
+    },
+    "PaymentMethod": {
+      "categories": [
+        "Bank transfer (automatic)",
+        "Credit card (automatic)",
+        "Electronic check",
+        "Mailed check"
+      ],
+      "proportions": [
+        0.220802,
+        0.2153,
+        0.335641,
+        0.228257
+      ]
+    }
+  }
+}

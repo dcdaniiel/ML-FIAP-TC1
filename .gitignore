@@ -26,6 +26,7 @@ htmlcov/
 # Dataset (Telco Customer Churn) e modelo campeão são versionados para reprodutibilidade.
 data/raw/*.zip
 data/processed/*.tmp
+data/predictions.db*
 
 # Experimentos (MLflow)
 mlruns/
