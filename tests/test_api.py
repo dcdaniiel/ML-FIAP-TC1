@@ -2,6 +2,7 @@ from fastapi.testclient import TestClient
 
 from churn import config
 from churn.api.main import app, clear_model_cache
+from churn.observability import tracker
 
 client = TestClient(app)
 
@@ -91,5 +92,50 @@ def test_predict_returns_503_when_model_missing(tmp_path, monkeypatch):
         assert response.status_code == 503
         health = client.get("/health").json()
         assert health["model_loaded"] is False
+        assert health["status"] == "degraded"
     finally:
         clear_model_cache()
+
+
+def test_observability_headers_and_metrics_endpoints():
+    clear_model_cache()
+    tracker.reset()
+
+    resp = client.post(
+        "/predict",
+        json=HIGH_RISK_CUSTOMER,
+        headers={"X-Request-ID": "trace-demo-01"},
+    )
+    assert resp.status_code == 200
+    assert resp.headers["X-Request-ID"] == "trace-demo-01"
+    assert float(resp.headers["X-Process-Time-Ms"]) >= 0.0
+
+    summary = client.get("/metrics/summary")
+    assert summary.status_code == 200
+    body = summary.json()
+    assert body["total_requests"] >= 1
+    assert body["predictions"]["total"] == 1
+    for key in ("avg_ms", "p50_ms", "p80_ms", "p95_ms", "p99_ms"):
+        assert key in body["latency_predict"]
+        assert body["latency_predict"][key] >= 0.0
+
+    prom = client.get("/metrics")
+    assert prom.status_code == 200
+    assert "churn_http_request_duration_seconds_bucket" in prom.text
+    assert "churn_predictions_total" in prom.text
+    assert "churn_prediction_probability_bucket" in prom.text
+
+
+def test_swagger_and_openapi_expose_examples():
+    docs = client.get("/docs")
+    assert docs.status_code == 200
+
+    schema = client.get("/openapi.json").json()
+    assert "/predict" in schema["paths"]
+    assert "/metrics" in schema["paths"]
+    assert "/metrics/summary" in schema["paths"]
+    examples = schema["paths"]["/predict"]["post"]["requestBody"]["content"]["application/json"][
+        "examples"
+    ]
+    assert "alto_risco" in examples
+    assert "baixo_risco" in examples
