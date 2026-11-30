@@ -71,7 +71,7 @@ docker run --rm -p 8000:8000 churn-api
 │   └── processed/        # base limpa gerada pelo pipeline de treino
 ├── docs/                 # trilha sequencial: ML Canvas, guias auxiliares e Model Card
 ├── infra/terraform/      # IaC AWS: VPC, ECR imutável, ECS Fargate, ALB, IAM OIDC e alarmes
-├── models/               # modelo campeão (.joblib) e metadados (.json)
+├── models/               # modelo campeão (.joblib), metadados (.json) e fairness_report.json
 ├── monitoring/           # Prometheus (scrape + alertas) e 3 dashboards Grafana (FastAPI, ML e Runtime)
 ├── notebooks/            # experimentação executada (EDA e comparação no MLflow)
 ├── scripts/              # simulador de tráfego normal e drift para testes nos dashboards
@@ -81,6 +81,7 @@ docker run --rm -p 8000:8000 churn-api
 │   ├── features.py       # pré-processamento (ColumnTransformer)
 │   ├── evaluate.py       # métricas e otimização de threshold na validação
 │   ├── train.py          # treino, validação cruzada, MLflow e export do campeão
+│   ├── fairness.py       # auditoria de equidade por subgrupo com Fairlearn
 │   ├── mlflow_boot.py    # bootstrap automático dos experimentos e servidor MLflow
 │   ├── predict.py        # carga do modelo campeão e inferência
 │   ├── observability.py  # logs JSON, percentis de latência (p50–p99) e Prometheus
@@ -235,11 +236,12 @@ curl http://localhost:8000/metrics/summary
 curl http://localhost:8000/metrics
 ```
 
-### 4. Testes e Lint
+### 4. Testes, Lint e Auditoria de Fairness
 
 ```bash
 uv run pytest
 uv run ruff check .
+uv run churn-fairness
 ```
 
 ### 5. CI/CD (GitHub Actions) e Infraestrutura AWS (Terraform)
@@ -286,4 +288,5 @@ Trilha completa em [docs/README.md](docs/README.md):
 6. [Modelos e validação](docs/modelos_e_validacao.md) — famílias lineares, árvores/ensembles, MLP, CV e MLflow *(Etapa 2)*
 7. [Engenharia, API e Docker](docs/engenharia_api_e_docker.md) — refatoração `src/`, serialização, testes, FastAPI, observabilidade (p50–p99, Grafana) e Docker *(Etapa 3)*
 8. [Arquitetura AWS e CI/CD](docs/arquitetura_aws_e_cicd.md) — diagrama AWS, inventário de recursos Terraform (VPC, ECR, ECS Fargate, ALB, IAM OIDC, CloudWatch), GitHub Actions e FinOps *(Etapa 3 / Cloud)*
-9. [Model Card](docs/model_card.md) — resultados finais do campeão, limitações e vieses *(Etapa 4)*
+9. [Governança e Fairlearn](docs/governanca_e_fairness.md) — auditoria de equidade (`gender` e `SeniorCitizen`), métricas Fairlearn e estratégias de mitigação *(Etapa 4)*
+10. [Model Card](docs/model_card.md) — resultados finais do campeão, limitações e vieses *(Etapa 4)*

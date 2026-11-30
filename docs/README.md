@@ -11,7 +11,8 @@ flowchart LR
     D5 --> D6["6. Modelos e Validação<br/>Etapa 2"]
     D6 --> D7["7. Engenharia, API e Docker<br/>Etapa 3"]
     D7 --> D8["8. Arquitetura AWS e CI/CD<br/>Etapa 3 / Cloud"]
-    D8 --> D9["9. Model Card<br/>Etapa 4"]
+    D8 --> D9["9. Governança e Fairlearn<br/>Etapa 4"]
+    D9 --> D10["10. Model Card<br/>Etapa 4"]
 ```
 
 ## Ordem de leitura recomendada
@@ -26,4 +27,5 @@ flowchart LR
 | 6 | 2 | [Modelos e validação](modelos_e_validacao.md) | Material auxiliar | `DummyClassifier`, `LogisticRegression`, `RandomForest`, `MLPClassifier`, validação cruzada, corte *out-of-fold* e MLflow |
 | 7 | 3 | [Engenharia, API e Docker](engenharia_api_e_docker.md) | Material auxiliar | Layout `src/`, serialização (`joblib`, `skops`, `ONNX`), testes de ML, FastAPI, observabilidade (p50–p99, Prometheus/Grafana) e Docker |
 | 8 | 3 / Cloud | [Arquitetura AWS e CI/CD](arquitetura_aws_e_cicd.md) | Material auxiliar | Diagrama AWS, inventário Terraform (VPC, ECR, ECS Fargate, ALB, IAM OIDC, CloudWatch), GitHub Actions e FinOps |
-| 9 | 4 | [Model Card](model_card.md) | Entregável | Métricas finais do modelo campeão, justificativa da escolha, limitações e considerações éticas |
+| 9 | 4 | [Governança e Fairlearn](governanca_e_fairness.md) | Material auxiliar | Métricas de equidade (`MetricFrame`, DP, Equalized Odds, Equal Opportunity), auditoria real de `gender` e `SeniorCitizen` e mitigação |
+| 10 | 4 | [Model Card](model_card.md) | Entregável | Métricas finais do modelo campeão, justificativa da escolha, limitações e considerações éticas |

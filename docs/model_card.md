@@ -56,6 +56,14 @@ Documentação do modelo campeão conforme estrutura proposta por Mitchell et al
 - **Deriva de dados (*data drift*):** mudanças de precificação, novos planos ou concorrência exigem retreinamento periódico e acompanhamento contínuo das taxas de acerto em produção.
 
 ## Vieses e considerações éticas
-- **Atributos demográficos presentes (`gender`, `SeniorCitizen`, `Partner`, `Dependents`):** na EDA, clientes idosos (`SeniorCitizen = 1`) apresentaram taxa histórica de churn de **41,7%** contra **23,6%** em não idosos. Usar esse sinal para **ofertas benéficas de retenção e suporte dedicado** é positivo, mas o modelo **não deve** ser usado para penalizar, encarecer ou restringir serviços a grupos demográficos.
-- **Equidade entre subgrupos:** antes de uma operação em larga escala, recomenda-se auditar recall, taxa de falsos positivos e taxa de acionamento separados por `gender` e `SeniorCitizen` para evitar tratamento desigual.
-- **Privacidade e governança:** `customerID` é descartado no pré-processamento e nenhuma informação pessoal identificável (PII) é armazenada pela API de inferência.
+- **Auditoria quantitativa com Fairlearn (`uv run churn-fairness`, relatório em `models/fairness_report.json`):**
+
+| Atributo sensível | Subgrupos avaliados (teste, n = 1.409) | DP diff | DP ratio | Equalized Odds diff | Equal Opportunity diff (Recall) | Status |
+| --- | --- | ---: | ---: | ---: | ---: | :---: |
+| **`gender`** | `Female` (687) vs. `Male` (722) | 0,0043 | 0,9877 | 0,0138 | **0,0029** | OK |
+| **`SeniorCitizen`** | `Idoso` (222) vs. `Não idoso` (1.187) | 0,3096 | 0,4871 | 0,2382 | **0,1701** | ATENÇÃO |
+
+- **Análise por gênero (`gender`):** equilíbrio elevado em todas as métricas (`Recall` de `71,0%` em mulheres vs. `71,3%` em homens; `DP ratio = 0,988`).
+- **Análise por faixa etária (`SeniorCitizen`):** clientes idosos apresentam churn real de **44,1%** no teste (vs. **23,3%** em não idosos), o que eleva tanto o `Recall` (`83,7%` vs. `66,7%`) quanto o `FPR` (`41,9%` vs. `18,1%`).
+- **Diretriz de governança:** o modelo é aprovado exclusivamente para **ações benéficas de retenção e suporte proativo**, sendo **vedado** seu uso em decisões punitivas ou restritivas (crédito, bloqueio ou precificação diferenciada). Detalhes de mitigação em [docs/governanca_e_fairness.md](governanca_e_fairness.md).
+- **Privacidade e governança:** `customerID` é descartado no pré-processamento e nenhuma informação pessoal identificável (PII) é armazenada ou logada pela API de inferência.
