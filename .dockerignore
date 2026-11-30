@@ -1,4 +1,5 @@
 .git
+.github
 .githooks
 .gitmessage
 .gitignore
@@ -15,6 +16,7 @@ __pycache__
 .env.*
 data
 docs
+infra
 monitoring
 notebooks
 scripts

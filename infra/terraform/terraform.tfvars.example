@@ -1,0 +1,13 @@
+project_name                = "churn-api"
+environment                 = "prod"
+aws_region                  = "us-east-1"
+enable_nat_gateway          = false
+container_image_tag         = "initial"
+task_cpu                    = 512
+task_memory                 = 1024
+desired_count               = 1
+min_capacity                = 1
+max_capacity                = 4
+log_retention_days          = 30
+github_repository           = "dcdaniiel/ML-FIAP-TC1"
+create_github_oidc_provider = true
