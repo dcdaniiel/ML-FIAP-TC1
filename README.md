@@ -6,34 +6,86 @@
 
 Tech Challenge da Fase 1 da Pós Tech em Machine Learning Engineering (FIAP).
 
-Uma operadora de telecomunicações está perdendo clientes em ritmo acelerado. Este repositório implementa o pipeline completo — da análise exploratória (EDA) e formulação de negócio ao modelo campeão servido via API REST (FastAPI) e empacotado com Docker — utilizando o ecossistema **Scikit-Learn** (Regressão Logística, Random Forest e MLPClassifier) com rastreamento de experimentos no **MLflow**.
+Uma operadora de telecomunicações está perdendo clientes em ritmo acelerado. Este repositório implementa o pipeline completo — da análise exploratória (EDA) e formulação de negócio ao modelo campeão servido via API REST (**FastAPI**), rastreado no **MLflow**, monitorado com **Prometheus + Grafana** e empacotado com **Docker** — utilizando o ecossistema **Scikit-Learn** (Regressão Logística, Random Forest e MLPClassifier).
+
+---
+
+## Início Rápido com Docker (recomendado)
+
+O dataset, a base limpa e o modelo campeão já estão versionados no repositório. Com o Docker instalado, um único comando sobe toda a plataforma:
+
+```bash
+git clone https://github.com/dcdaniiel/ML-FIAP-TC1.git
+cd ML-FIAP-TC1
+docker compose up --build
+```
+
+Na primeira subida, o container `mlflow` executa automaticamente o treinamento inicial (~15–20s) e popula os 5 modelos no experimento `churn-telco` (persistido no volume `mlflow_data`). A API sobe imediatamente usando o modelo campeão versionado.
+
+### Serviços disponíveis
+
+| Serviço | Endereço | O que fazer ao abrir |
+| --- | --- | --- |
+| **Swagger UI (API)** | `http://localhost:8000/docs` | Testar `/health` e `/predict` com os exemplos prontos (`alto_risco` e `baixo_risco`) |
+| **ReDoc (OpenAPI)** | `http://localhost:8000/redoc` | Visualizar o contrato completo da API |
+| **Latência p50–p99 (JSON)** | `http://localhost:8000/metrics/summary` | Consultar percentis `p50`, `p80`, `p95`, `p99`, taxa de erro e distribuição de risco |
+| **MLflow UI** | `http://localhost:5001` | Abrir o experimento `churn-telco`, comparar os 5 modelos e ver o campeão (`champion = true`) |
+| **Prometheus** | `http://localhost:9090` | Consultar métricas brutas (`churn_http_request_duration_seconds`, `churn_predictions_total`) |
+| **Grafana** | `http://localhost:3000` | Login `admin` / `admin` → **Dashboards → ML Monitoring → Churn API** |
+
+> **Porta do MLflow:** usa `5001` por padrão para evitar conflito com o AirPlay Receiver na porta `5000` do macOS. Para alterar: `MLFLOW_PORT=5000 docker compose up --build`.
+
+### Comandos úteis do Docker
+
+```bash
+# Ver logs estruturados em JSON da API em tempo real
+docker compose logs -f api
+
+# Ver o bootstrap automático do MLflow
+docker compose logs -f mlflow
+
+# Parar os serviços mantendo os experimentos do MLflow salvos
+docker compose down
+
+# Parar e apagar o volume do MLflow (força novo bootstrap na próxima subida)
+docker compose down -v
+
+# Subir apenas o container isolado da API (sem MLflow/Prometheus/Grafana)
+docker build -t churn-api .
+docker run --rm -p 8000:8000 churn-api
+```
+
+---
 
 ## Estrutura
 
 ```text
 .
 ├── data/
-│   ├── raw/            # dataset Telco Customer Churn (versionado para reprodutibilidade)
-│   └── processed/      # base limpa gerada pelo pipeline de treino
-├── docs/               # ML Canvas, Model Card e materiais técnicos de apoio
-├── models/             # modelo campeão (.joblib) e metadados (.json)
-├── monitoring/         # Prometheus e dashboard Grafana (p50/p80/p95/p99 e drift)
-├── notebooks/          # experimentação executada (EDA e comparação no MLflow)
-├── src/churn/          # código produtivo modular
-│   ├── config.py       # caminhos, seed global e constantes
-│   ├── data.py         # carga, limpeza determinística e split estratificado
-│   ├── features.py     # pré-processamento (ColumnTransformer)
-│   ├── evaluate.py     # métricas e otimização de threshold na validação
-│   ├── train.py        # treino, validação cruzada, MLflow e export do campeão
-│   ├── predict.py      # carga do modelo campeão e inferência
-│   ├── observability.py # logs JSON, percentis de latência e métricas Prometheus
-│   └── api/main.py     # API FastAPI (/health, /predict, /metrics, /metrics/summary)
-├── tests/              # suíte automatizada com pytest
-├── Dockerfile          # imagem produtiva isolada da API de inferência
-└── docker-compose.yml  # stack local: API + MLflow + Prometheus + Grafana
+│   ├── raw/              # dataset Telco Customer Churn (versionado para reprodutibilidade)
+│   └── processed/        # base limpa gerada pelo pipeline de treino
+├── docs/                 # trilha sequencial: ML Canvas, guias auxiliares e Model Card
+├── models/               # modelo campeão (.joblib) e metadados (.json)
+├── monitoring/           # Prometheus e dashboard Grafana (p50/p80/p95/p99 e drift)
+├── notebooks/            # experimentação executada (EDA e comparação no MLflow)
+├── src/churn/            # código produtivo modular
+│   ├── config.py         # caminhos, variáveis de ambiente, seed global e constantes
+│   ├── data.py           # carga, limpeza determinística e split estratificado
+│   ├── features.py       # pré-processamento (ColumnTransformer)
+│   ├── evaluate.py       # métricas e otimização de threshold na validação
+│   ├── train.py          # treino, validação cruzada, MLflow e export do campeão
+│   ├── mlflow_boot.py    # bootstrap automático dos experimentos e servidor MLflow
+│   ├── predict.py        # carga do modelo campeão e inferência
+│   ├── observability.py  # logs JSON, percentis de latência (p50–p99) e Prometheus
+│   └── api/main.py       # API FastAPI (/health, /predict, /metrics, /metrics/summary)
+├── tests/                # suíte automatizada com pytest (27 testes)
+├── Dockerfile            # imagem produtiva isolada (Python 3.12-slim, usuário não-root)
+└── docker-compose.yml    # stack completa: API + MLflow + Prometheus + Grafana
 ```
 
 Notebooks ficam restritos à experimentação; toda lógica produtiva vive em `src/churn/`.
+
+---
 
 ## Resultados dos Modelos
 
@@ -50,53 +102,51 @@ Comparação com validação cruzada estratificada (`StratifiedKFold`, 5 folds n
 
 O campeão (`random_forest`) é escolhido pela validação cruzada (`cv_roc_auc`), tem seu corte de decisão (`0.35`) calibrado apenas nas probabilidades *out-of-fold* do treino e já está salvo em `models/model.joblib` com metadados em `models/metadata.json`. Detalhes completos em [docs/model_card.md](docs/model_card.md).
 
-## Setup Local
+---
+
+## Execução Local (sem Docker)
 
 Requisitos: Python 3.12 e [uv](https://docs.astral.sh/uv/).
 
 ```bash
+# Instalar dependências de produção e desenvolvimento
 uv sync --extra dev
-```
 
-Para executar os notebooks também:
-
-```bash
+# Opcional: incluir JupyterLab, Matplotlib e Seaborn para rodar notebooks
 uv sync --extra dev --extra notebooks
 ```
 
 Variáveis de ambiente opcionais estão documentadas em `.env.example`.
 
-## Execução
-
-### 1. Treinar e comparar os modelos (MLflow)
+### 1. Treinar e visualizar no MLflow local
 
 ```bash
+# Treinar os 5 modelos, registrar no MLflow e atualizar models/model.joblib
 uv run churn-train
+
+# Abrir a interface do MLflow localmente
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
 ```
 
-O comando limpa a base (`data/processed/telco_churn_clean.csv`), treina os 5 modelos (Dummy, Regressão Logística, Regressão Logística Balanceada, Random Forest e MLPClassifier) com validação cruzada estratificada, registra cada experimento no MLflow e exporta o campeão para `models/model.joblib` + `models/metadata.json`.
-
-Para inspecionar os experimentos no MLflow:
+Ou usar o comando único que verifica se há runs e já sobe o servidor:
 
 ```bash
-uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
+uv run churn-mlflow
 ```
 
-Interface disponível em `http://localhost:5000` (experimento `churn-telco`).
+Acesse `http://localhost:5001` (experimento `churn-telco`).
 
-### 2. Subir a API de inferência localmente
-
-Como o modelo campeão já está versionado em `models/model.joblib`, a API pode ser executada imediatamente após o clone e `uv sync`:
+### 2. Subir a API localmente
 
 ```bash
 uv run churn-api
 ```
 
-Documentação interativa (Swagger UI): `http://localhost:8000/docs`.
+Swagger UI disponível em `http://localhost:8000/docs`.
 
-#### Exemplo de uso dos endpoints
+### 3. Exemplos de requisições na API
 
-Verificar saúde da API:
+**Verificar saúde (`GET /health`):**
 
 ```bash
 curl http://localhost:8000/health
@@ -111,7 +161,7 @@ curl http://localhost:8000/health
 }
 ```
 
-Solicitar previsão de propensão a churn:
+**Prever propensão a churn (`POST /predict`):**
 
 ```bash
 curl -X POST http://localhost:8000/predict \
@@ -139,8 +189,6 @@ curl -X POST http://localhost:8000/predict \
   }'
 ```
 
-Resposta:
-
 ```json
 {
   "churn_probability": 0.6953,
@@ -152,31 +200,32 @@ Resposta:
 }
 ```
 
-### 3. Observabilidade, Docker, Prometheus e Grafana
-
-A API emite **logs estruturados em JSON** no `stdout` (com `X-Request-ID`, `X-Process-Time-Ms`, latência de inferência e sem PII) e expõe dois endpoints de monitoramento:
-
-- `GET /metrics/summary` — resumo JSON com **latência `p50`, `p80`, `p95`, `p99`**, taxa de erro e distribuição por faixa de risco.
-- `GET /metrics` — métricas no formato **Prometheus** (`churn_http_request_duration_seconds`, `churn_http_requests_total`, `churn_predictions_total`, `churn_prediction_probability`, `churn_model_loaded`).
-
-Para subir a stack completa isolada (**API + MLflow + Prometheus + Grafana**, com os 5 experimentos populados automaticamente no MLflow na primeira subida e dashboard pré-provisionado no Grafana):
+**Consultar latência p50/p80/p95/p99 e predições (`GET /metrics/summary`):**
 
 ```bash
-docker compose up --build
+curl http://localhost:8000/metrics/summary
 ```
 
-Serviços disponíveis após subir:
-- **Swagger UI:** `http://localhost:8000/docs` (com exemplos prontos de alto e baixo risco)
-- **Resumo de latência (p50–p99):** `http://localhost:8000/metrics/summary`
-- **MLflow UI:** `http://localhost:5001` (experimento `churn-telco` populado automaticamente com os 5 modelos e volume persistente `mlflow_data`)
-- **Prometheus:** `http://localhost:9090`
-- **Grafana:** `http://localhost:3000` (usuário/senha padrão `admin`/`admin`, pasta **ML Monitoring** → *Churn API — Latência (p50/p80/p95/p99), Erros e Drift*)
+```json
+{
+  "total_requests": 10,
+  "error_requests": 0,
+  "error_rate": 0.0,
+  "status_counts": { "200": 10 },
+  "latency_all_routes": { "avg_ms": 24.5, "p50_ms": 21.8, "p80_ms": 28.4, "p95_ms": 42.1, "p99_ms": 51.0 },
+  "latency_predict": { "avg_ms": 26.2, "p50_ms": 22.4, "p80_ms": 29.1, "p95_ms": 43.0, "p99_ms": 51.0 },
+  "predictions": {
+    "total": 8,
+    "predicted_churn_rate": 0.5,
+    "by_risk_level": { "alto": 4, "baixo": 4 }
+  }
+}
+```
 
-Para rodar apenas o container isolado da API:
+**Métricas Prometheus (`GET /metrics`):**
 
 ```bash
-docker build -t churn-api .
-docker run --rm -p 8000:8000 churn-api
+curl http://localhost:8000/metrics
 ```
 
 ### 4. Testes e Lint
@@ -186,20 +235,22 @@ uv run pytest
 uv run ruff check .
 ```
 
+---
+
 ## Etapas do Projeto
 
 | Etapa | Foco | Entregável |
 | --- | --- | --- |
 | 1 | Entendimento e preparação: ML Canvas, EDA, métricas, baseline logístico | `docs/ml_canvas.md`, `notebooks/eda.ipynb`, baseline |
 | 2 | Modelagem: Random Forest, MLPClassifier, validação cruzada, MLflow | `notebooks/baseline_mlflow.ipynb`, `models/model.joblib` |
-| 3 | Engenharia: refatoração em `src/churn/`, `pytest`, FastAPI + Docker | Pacote modular, API `/health` e `/predict`, `Dockerfile` |
+| 3 | Engenharia: refatoração em `src/churn/`, `pytest`, FastAPI, observabilidade e Docker | Pacote modular, API, Prometheus/Grafana, `Dockerfile` |
 | 4 | Documentação: Model Card, README final, vídeo STAR | `docs/model_card.md`, `README.md` |
 
 ## Reprodutibilidade
 
 - Seed global fixada em `churn.config.SEED` (`42`), aplicada via `set_seed()`.
 - Dependências travadas em `uv.lock` (Python `3.12`).
-- Dataset bruto, base tratada e modelo campeão versionados para execução imediata em qualquer máquina ou container.
+- Dataset bruto, base tratada e modelo campeão versionados; experimentos MLflow populados automaticamente no Docker Compose.
 
 ## Convenção de Commits
 
