@@ -1,0 +1,88 @@
+{
+  "champion_model": "random_forest",
+  "model_class": "RandomForestClassifier",
+  "threshold": 0.35,
+  "evaluation_split": "test",
+  "n_samples": 1409,
+  "audited_at_utc": "2026-11-30T02:42:43+00:00",
+  "attributes": {
+    "gender": {
+      "overall": {
+        "count": 1409,
+        "base_churn_rate": 0.2654,
+        "selection_rate": 0.3428,
+        "recall_tpr": 0.7112,
+        "fpr": 0.2097,
+        "precision": 0.5507,
+        "accuracy": 0.7693
+      },
+      "by_group": {
+        "Female": {
+          "count": 687,
+          "base_churn_rate": 0.2809,
+          "selection_rate": 0.345,
+          "recall_tpr": 0.7098,
+          "fpr": 0.2024,
+          "precision": 0.5781,
+          "accuracy": 0.7729
+        },
+        "Male": {
+          "count": 722,
+          "base_churn_rate": 0.2507,
+          "selection_rate": 0.3407,
+          "recall_tpr": 0.7127,
+          "fpr": 0.2163,
+          "precision": 0.5244,
+          "accuracy": 0.7659
+        }
+      },
+      "disparities": {
+        "demographic_parity_difference": 0.0043,
+        "demographic_parity_ratio": 0.9877,
+        "equalized_odds_difference": 0.0138,
+        "equal_opportunity_difference": 0.0029
+      },
+      "equal_opportunity_within_tolerance": true,
+      "tolerance": 0.1
+    },
+    "SeniorCitizen": {
+      "overall": {
+        "count": 1409,
+        "base_churn_rate": 0.2654,
+        "selection_rate": 0.3428,
+        "recall_tpr": 0.7112,
+        "fpr": 0.2097,
+        "precision": 0.5507,
+        "accuracy": 0.7693
+      },
+      "by_group": {
+        "Idoso (1)": {
+          "count": 222,
+          "base_churn_rate": 0.4414,
+          "selection_rate": 0.6036,
+          "recall_tpr": 0.8367,
+          "fpr": 0.4194,
+          "precision": 0.6119,
+          "accuracy": 0.6937
+        },
+        "Não idoso (0)": {
+          "count": 1187,
+          "base_churn_rate": 0.2325,
+          "selection_rate": 0.294,
+          "recall_tpr": 0.6667,
+          "fpr": 0.1811,
+          "precision": 0.5272,
+          "accuracy": 0.7835
+        }
+      },
+      "disparities": {
+        "demographic_parity_difference": 0.3096,
+        "demographic_parity_ratio": 0.4871,
+        "equalized_odds_difference": 0.2382,
+        "equal_opportunity_difference": 0.1701
+      },
+      "equal_opportunity_within_tolerance": false,
+      "tolerance": 0.1
+    }
+  }
+}

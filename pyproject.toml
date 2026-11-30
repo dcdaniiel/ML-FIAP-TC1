@@ -16,6 +16,7 @@ dependencies = [
     "pydantic>=2.8",
     "mlflow>=3.0",
     "prometheus-client>=0.20",
+    "fairlearn>=0.12",
 ]
 
 [project.optional-dependencies]
@@ -35,6 +36,7 @@ notebooks = [
 churn-api = "churn.api.main:run"
 churn-train = "churn.train:main"
 churn-mlflow = "churn.mlflow_boot:main"
+churn-fairness = "churn.fairness:main"
 
 [build-system]
 requires = ["hatchling"]
