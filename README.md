@@ -30,7 +30,7 @@ Uma operadora de telecomunicações está perdendo clientes em ritmo acelerado. 
 │   └── api/main.py     # API FastAPI (/health, /predict, /metrics, /metrics/summary)
 ├── tests/              # suíte automatizada com pytest
 ├── Dockerfile          # imagem produtiva isolada da API de inferência
-└── docker-compose.yml  # stack local: API + Prometheus + Grafana
+└── docker-compose.yml  # stack local: API + MLflow + Prometheus + Grafana
 ```
 
 Notebooks ficam restritos à experimentação; toda lógica produtiva vive em `src/churn/`.
@@ -159,7 +159,7 @@ A API emite **logs estruturados em JSON** no `stdout` (com `X-Request-ID`, `X-Pr
 - `GET /metrics/summary` — resumo JSON com **latência `p50`, `p80`, `p95`, `p99`**, taxa de erro e distribuição por faixa de risco.
 - `GET /metrics` — métricas no formato **Prometheus** (`churn_http_request_duration_seconds`, `churn_http_requests_total`, `churn_predictions_total`, `churn_prediction_probability`, `churn_model_loaded`).
 
-Para subir a stack completa isolada (**API + Prometheus + Grafana com dashboard pré-provisionado**):
+Para subir a stack completa isolada (**API + MLflow + Prometheus + Grafana**, com os 5 experimentos populados automaticamente no MLflow na primeira subida e dashboard pré-provisionado no Grafana):
 
 ```bash
 docker compose up --build
@@ -168,6 +168,7 @@ docker compose up --build
 Serviços disponíveis após subir:
 - **Swagger UI:** `http://localhost:8000/docs` (com exemplos prontos de alto e baixo risco)
 - **Resumo de latência (p50–p99):** `http://localhost:8000/metrics/summary`
+- **MLflow UI:** `http://localhost:5001` (experimento `churn-telco` populado automaticamente com os 5 modelos e volume persistente `mlflow_data`)
 - **Prometheus:** `http://localhost:9090`
 - **Grafana:** `http://localhost:3000` (usuário/senha padrão `admin`/`admin`, pasta **ML Monitoring** → *Churn API — Latência (p50/p80/p95/p99), Erros e Drift*)
 
