@@ -14,8 +14,10 @@ RAW_DATA_DIR = DATA_DIR / "raw"
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
 MODELS_DIR = ROOT_DIR / "models"
 
-RAW_DATA_PATH = RAW_DATA_DIR / "Telco-Customer-Churn.csv"
-PROCESSED_DATA_PATH = PROCESSED_DATA_DIR / "telco_churn_clean.csv"
+RAW_DATA_PATH = ROOT_DIR / os.getenv("CHURN_RAW_DATA_PATH", "data/raw/Telco-Customer-Churn.csv")
+PROCESSED_DATA_PATH = ROOT_DIR / os.getenv(
+    "CHURN_PROCESSED_DATA_PATH", "data/processed/telco_churn_clean.csv"
+)
 
 SEED = int(os.getenv("CHURN_SEED", "42"))
 MODEL_PATH = ROOT_DIR / os.getenv("CHURN_MODEL_PATH", "models/model.joblib")
@@ -30,9 +32,9 @@ ID_COLUMN = "customerID"
 TEST_SIZE = 0.2
 CV_FOLDS = 5
 
-# MLflow: banco SQLite e artefatos na raiz do projeto, fora do git
+# MLflow: banco SQLite e artefatos na raiz do projeto (ou volume Docker via env)
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{ROOT_DIR / 'mlflow.db'}")
-MLFLOW_ARTIFACTS_DIR = ROOT_DIR / "mlruns"
+MLFLOW_ARTIFACTS_DIR = Path(os.getenv("MLFLOW_ARTIFACTS_DIR", str(ROOT_DIR / "mlruns")))
 MLFLOW_EXPERIMENT_NAME = os.getenv("MLFLOW_EXPERIMENT_NAME", "churn-telco")
 
 
