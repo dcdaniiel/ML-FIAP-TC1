@@ -22,13 +22,10 @@ htmlcov/
 .env.*
 !.env.example
 
-# Data e modelos (versionar apenas .gitkeep e amostras pequenas)
-data/raw/*
-data/processed/*
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-models/*
-!models/.gitkeep
+# Artefatos locais grandes/temporários de experimentos ficam fora do git.
+# Dataset (Telco Customer Churn) e modelo campeão são versionados para reprodutibilidade.
+data/raw/*.zip
+data/processed/*.tmp
 
 # Experimentos (MLflow)
 mlruns/
