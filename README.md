@@ -198,9 +198,14 @@ git config core.hooksPath .githooks
 git config commit.template .gitmessage
 ```
 
-## Documentação
+## Documentação (ordem sequencial das etapas)
 
-- [ML Canvas](docs/ml_canvas.md)
-- [Model Card](docs/model_card.md)
-- [Formas de encoding](docs/formas_de_encoding.md)
-- [Métricas de avaliação](docs/metricas_de_avaliacao.md)
+Trilha completa em [docs/README.md](docs/README.md):
+
+1. [ML Canvas](docs/ml_canvas.md) — formulação do problema e métricas de negócio *(Etapa 1)*
+2. [EDA e preparação de dados](docs/eda_e_preparacao_de_dados.md) — variações de limpeza, outliers, escala, split e prevenção de leakage *(Etapa 1)*
+3. [Formas de encoding](docs/formas_de_encoding.md) — variações de codificação categórica e guia de escolha *(Etapa 1)*
+4. [Métricas de avaliação](docs/metricas_de_avaliacao.md) — métricas técnicas, corte de decisão e cenários de negócio *(Etapas 1 e 2)*
+5. [Modelos e validação](docs/modelos_e_validacao.md) — famílias lineares, árvores/ensembles, MLP, CV e MLflow *(Etapa 2)*
+6. [Engenharia, API e Docker](docs/engenharia_api_e_docker.md) — refatoração `src/`, serialização, testes, FastAPI e containerização *(Etapa 3)*
+7. [Model Card](docs/model_card.md) — resultados finais do campeão, limitações e vieses *(Etapa 4)*
