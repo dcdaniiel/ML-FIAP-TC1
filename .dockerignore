@@ -17,6 +17,7 @@ data
 docs
 monitoring
 notebooks
+scripts
 tests
 mlruns
 mlartifacts

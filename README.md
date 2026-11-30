@@ -44,6 +44,10 @@ docker compose logs -f api
 # Ver o bootstrap automático do MLflow
 docker compose logs -f mlflow
 
+# Popular os dashboards Grafana com tráfego realístico (normal e com drift simulado)
+uv run python scripts/simulate_traffic.py -n 150
+uv run python scripts/simulate_traffic.py --mode drift -n 100
+
 # Parar os serviços mantendo os experimentos do MLflow salvos
 docker compose down
 
