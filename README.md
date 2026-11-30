@@ -285,4 +285,5 @@ Trilha completa em [docs/README.md](docs/README.md):
 5. [Métricas de avaliação](docs/metricas_de_avaliacao.md) — métricas técnicas, corte de decisão e cenários de negócio *(Etapas 1 e 2)*
 6. [Modelos e validação](docs/modelos_e_validacao.md) — famílias lineares, árvores/ensembles, MLP, CV e MLflow *(Etapa 2)*
 7. [Engenharia, API e Docker](docs/engenharia_api_e_docker.md) — refatoração `src/`, serialização, testes, FastAPI, observabilidade (p50–p99, Grafana) e Docker *(Etapa 3)*
-8. [Model Card](docs/model_card.md) — resultados finais do campeão, limitações e vieses *(Etapa 4)*
+8. [Arquitetura AWS e CI/CD](docs/arquitetura_aws_e_cicd.md) — diagrama AWS, inventário de recursos Terraform (VPC, ECR, ECS Fargate, ALB, IAM OIDC, CloudWatch), GitHub Actions e FinOps *(Etapa 3 / Cloud)*
+9. [Model Card](docs/model_card.md) — resultados finais do campeão, limitações e vieses *(Etapa 4)*
