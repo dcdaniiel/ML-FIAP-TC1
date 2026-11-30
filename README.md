@@ -17,6 +17,7 @@ Uma operadora de telecomunicações está perdendo clientes em ritmo acelerado. 
 │   └── processed/      # base limpa gerada pelo pipeline de treino
 ├── docs/               # ML Canvas, Model Card e materiais técnicos de apoio
 ├── models/             # modelo campeão (.joblib) e metadados (.json)
+├── monitoring/         # Prometheus e dashboard Grafana (p50/p80/p95/p99 e drift)
 ├── notebooks/          # experimentação executada (EDA e comparação no MLflow)
 ├── src/churn/          # código produtivo modular
 │   ├── config.py       # caminhos, seed global e constantes
@@ -25,10 +26,11 @@ Uma operadora de telecomunicações está perdendo clientes em ritmo acelerado. 
 │   ├── evaluate.py     # métricas e otimização de threshold na validação
 │   ├── train.py        # treino, validação cruzada, MLflow e export do campeão
 │   ├── predict.py      # carga do modelo campeão e inferência
-│   └── api/main.py     # API FastAPI (/health, /predict)
+│   ├── observability.py # logs JSON, percentis de latência e métricas Prometheus
+│   └── api/main.py     # API FastAPI (/health, /predict, /metrics, /metrics/summary)
 ├── tests/              # suíte automatizada com pytest
-├── Dockerfile          # imagem produtiva da API de inferência
-└── docker-compose.yml  # orquestração local do container da API
+├── Dockerfile          # imagem produtiva isolada da API de inferência
+└── docker-compose.yml  # stack local: API + Prometheus + Grafana
 ```
 
 Notebooks ficam restritos à experimentação; toda lógica produtiva vive em `src/churn/`.
@@ -150,22 +152,31 @@ Resposta:
 }
 ```
 
-### 3. Executar com Docker
+### 3. Observabilidade, Docker, Prometheus e Grafana
 
-Via Docker Compose:
+A API emite **logs estruturados em JSON** no `stdout` (com `X-Request-ID`, `X-Process-Time-Ms`, latência de inferência e sem PII) e expõe dois endpoints de monitoramento:
+
+- `GET /metrics/summary` — resumo JSON com **latência `p50`, `p80`, `p95`, `p99`**, taxa de erro e distribuição por faixa de risco.
+- `GET /metrics` — métricas no formato **Prometheus** (`churn_http_request_duration_seconds`, `churn_http_requests_total`, `churn_predictions_total`, `churn_prediction_probability`, `churn_model_loaded`).
+
+Para subir a stack completa isolada (**API + Prometheus + Grafana com dashboard pré-provisionado**):
 
 ```bash
 docker compose up --build
 ```
 
-Ou diretamente com Docker:
+Serviços disponíveis após subir:
+- **Swagger UI:** `http://localhost:8000/docs` (com exemplos prontos de alto e baixo risco)
+- **Resumo de latência (p50–p99):** `http://localhost:8000/metrics/summary`
+- **Prometheus:** `http://localhost:9090`
+- **Grafana:** `http://localhost:3000` (usuário/senha padrão `admin`/`admin`, pasta **ML Monitoring** → *Churn API — Latência (p50/p80/p95/p99), Erros e Drift*)
+
+Para rodar apenas o container isolado da API:
 
 ```bash
 docker build -t churn-api .
 docker run --rm -p 8000:8000 churn-api
 ```
-
-A API ficará disponível em `http://localhost:8000/docs` com `HEALTHCHECK` configurado em `/health`.
 
 ### 4. Testes e Lint
 

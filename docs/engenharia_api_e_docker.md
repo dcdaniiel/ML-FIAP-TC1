@@ -84,7 +84,43 @@ flowchart LR
 
 ---
 
-## 5. Containerização com Docker e caminhos de deploy
+## 5. Observabilidade em produção: logs, latência (p50–p99), Prometheus e Grafana
+
+Colocar uma API de ML em produção exige responder rapidamente a quatro perguntas operacionais: **a API está no ar?**, **quão rápida está na cauda?**, **está errando?** e **os scores de churn estão sofrendo drift?**
+
+```mermaid
+flowchart LR
+    C[Cliente / Swagger] --> API["FastAPI (:8000)<br/>X-Request-ID + X-Process-Time-Ms"]
+    API -->|stdout JSON| LOG["Logs estruturados<br/>(Docker / Loki / CloudWatch)"]
+    API -->|/metrics| PROM["Prometheus (:9090)<br/>scrape a cada 5s"]
+    PROM --> GRAF["Grafana (:3000)<br/>p50, p80, p95, p99 e drift"]
+    API -->|/metrics/summary| SUM["Resumo JSON<br/>p50, p80, p95, p99"]
+```
+
+### Por que medir percentis (p50, p80, p95, p99) em vez de apenas média?
+
+A **média** esconde picos de lentidão causados por *garbage collection*, carga inicial do modelo ou concorrência. Os percentis mostram a experiência real dos usuários:
+
+| Percentil | Significado | Uso operacional |
+| --- | --- | --- |
+| **p50 (mediana)** | Metade das requisições termina abaixo desse tempo | Tempo típico de inferência |
+| **p80** | 80% das requisições ficam abaixo desse limite | Visão da maioria dos chamados sob carga moderada |
+| **p95** | Apenas 5% das requisições passam desse tempo | Principal indicador de SLA para APIs síncronas |
+| **p99** | 99% das requisições ficam abaixo (cauda longa) | Detecta travamentos pontuais, saturação de CPU ou cold start |
+
+### Sinais instrumentados na API (`src/churn/observability.py`)
+
+| Pilar | Implementação | O que permite diagnosticar |
+| --- | --- | --- |
+| **Logs JSON (`stdout`)** | Eventos `model_loaded`, `model_load_failed`, `prediction_served` e `http_request` com `request_id`, `duration_ms` e sem PII | Investigação de falhas (`503`, `422`) e correlação ponta a ponta via `X-Request-ID` |
+| **Swagger / OpenAPI (`/docs` e `/redoc`)** | Endpoints agrupados por tags (`Operação`, `Inferência`, `Observabilidade`) e exemplos prontos (`alto_risco`, `baixo_risco`) | Validação interativa de contrato e integração rápida com times consumidores |
+| **Prometheus (`/metrics`)** | `churn_http_request_duration_seconds` (histograma), `churn_http_requests_total`, `churn_predictions_total`, `churn_prediction_probability` e `churn_model_loaded` | Alertas, cálculo de `histogram_quantile` (p50/p80/p95/p99) e monitoramento de *score drift* |
+| **Resumo instantâneo (`/metrics/summary`)** | Janela deslizante em memória (`LatencyTracker`) | Consulta direta de `p50_ms`, `p80_ms`, `p95_ms`, `p99_ms`, taxa de erro e risco sem depender de ferramentas externas |
+| **Grafana (`monitoring/`)** | Datasource Prometheus e dashboard de 7 painéis pré-provisionados via Docker Compose | Visualização em tempo real de latência na cauda, RPS, taxa de erro e distribuição dos scores |
+
+---
+
+## 6. Containerização, isolamento com Docker e caminhos de deploy
 
 O container empacota Python, dependências exatas (`uv.lock`), código (`src/`) e modelo campeão (`models/`), eliminando o problema de *"na minha máquina funciona"*.
 
@@ -109,7 +145,8 @@ Com o `Dockerfile` pronto, o mesmo container pode ser publicado sem alterar o c�
 
 | Componente | Arquivo | Papel |
 | --- | --- | --- |
+| **Observabilidade** | `src/churn/observability.py` | Logs JSON (`stdout`), percentis `p50`/`p80`/`p95`/`p99` (`/metrics/summary`) e métricas Prometheus (`/metrics`) |
 | **Inferência** | `src/churn/predict.py` | Carrega `models/model.joblib` e `models/metadata.json`, normaliza colunas, calcula probabilidade e classifica em risco `baixo`, `médio` ou `alto` |
-| **API REST** | `src/churn/api/main.py` | Expõe `GET /health` e `POST /predict` com schemas Pydantic e exemplo pronto no Swagger (`/docs`) |
-| **Testes** | `tests/test_*.py` | 21 testes automatizados (`pytest`) + linter (`ruff check .`) cobrindo dados, features, métricas, treino, inferência e API |
-| **Container** | `Dockerfile`, `.dockerignore`, `docker-compose.yml` | Sobe a API na porta `8000` com o modelo campeão embutido e healthcheck configurado |
+| **API REST** | `src/churn/api/main.py` | Expõe `/health`, `/predict`, `/metrics`, `/metrics/summary` e Swagger (`/docs`) com exemplos de alto e baixo risco |
+| **Testes** | `tests/test_*.py` | 26 testes automatizados (`pytest`) + linter (`ruff check .`) cobrindo dados, features, métricas, treino, inferência, API e observabilidade |
+| **Container e Grafana** | `Dockerfile`, `docker-compose.yml`, `monitoring/` | Stack isolada (`churn-net`) com API (`:8000`), Prometheus (`:9090`) e Grafana (`:3000`) com dashboard pré-provisionado |
