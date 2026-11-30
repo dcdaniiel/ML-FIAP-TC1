@@ -37,7 +37,8 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     cleaned = df.copy()
     cleaned["TotalCharges"] = pd.to_numeric(cleaned["TotalCharges"], errors="coerce").fillna(0.0)
     cleaned = cleaned.drop(columns=[ID_COLUMN], errors="ignore")
-    cleaned[TARGET] = cleaned[TARGET].map({"No": 0, "Yes": 1}).astype(int)
+    if TARGET in cleaned.columns:
+        cleaned[TARGET] = cleaned[TARGET].map({"No": 0, "Yes": 1}).astype(int)
     return cleaned
 
 

@@ -27,6 +27,14 @@ def test_split_is_stratified_and_reproducible(raw_df):
     assert list(again[1].index) == list(X_test.index)
 
 
+def test_clean_works_without_target_column(raw_df):
+    features_only = raw_df.drop(columns=["Churn"])
+    cleaned = clean(features_only)
+    assert "Churn" not in cleaned.columns
+    assert "customerID" not in cleaned.columns
+    assert cleaned["TotalCharges"].dtype == float
+
+
 def test_save_processed_roundtrip(raw_df, tmp_path):
     df = clean(raw_df)
     path = save_processed(df, tmp_path / "processed" / "clean.csv")
