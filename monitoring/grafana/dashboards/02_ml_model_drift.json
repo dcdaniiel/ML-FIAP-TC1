@@ -219,6 +219,88 @@
           "expr": "sum by (internet_service) (increase(churn_input_internet_service_total[5m]))"
         }
       ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Score Drift Estatístico — PSI da Probabilidade (<0.10 OK | 0.10-0.25 Atenção | >=0.25 Crítico)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 26, "w": 12, "h": 7 },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 3,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "red", "value": 0.25 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Score PSI",
+          "expr": "churn_score_psi"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "bargauge",
+      "title": "Data Drift Estatístico — PSI por Feature (vs. Treino)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 26, "w": 12, "h": 7 },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 0.5,
+          "decimals": 3,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "red", "value": 0.25 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{feature}}",
+          "expr": "churn_feature_psi"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Qualidade Real em Produção ao Longo do Tempo (Ground Truth via /feedback)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 33, "w": 18, "h": 7 },
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "decimals": 3 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Online {{metric}}",
+          "expr": "churn_online_quality_metric{metric=~\"roc_auc|pr_auc|recall|precision|f1|brier_score\"}"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Predições com Ground Truth (Feedback)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 18, "y": 33, "w": 6, "h": 7 },
+      "targets": [{ "refId": "A", "expr": "churn_labeled_predictions_total" }]
     }
   ]
 }

@@ -50,3 +50,23 @@ groups:
         annotations:
           summary: "Possível drift: taxa de churn previsto acima de 60%"
           description: "A proporção de predições positivas desviou fortemente da taxa histórica (~26,5%)."
+
+      - alert: ChurnScorePsiCritical
+        expr: churn_score_psi >= 0.25
+        for: 2m
+        labels:
+          severity: critical
+          layer: ml
+        annotations:
+          summary: "Score Drift crítico detectado (PSI >= 0.25)"
+          description: "A distribuição das probabilidades em produção divergiu significativamente do baseline do treino."
+
+      - alert: ChurnOnlineQualityDegraded
+        expr: churn_online_quality_metric{metric="roc_auc"} < 0.78 and churn_labeled_predictions_total >= 30
+        for: 5m
+        labels:
+          severity: critical
+          layer: ml
+        annotations:
+          summary: "Qualidade real em produção degradada (ROC-AUC < 0.78)"
+          description: "O ROC-AUC medido sobre rótulos reais (feedback) caiu abaixo do limiar de produção (benchmark offline: 0.842)."
