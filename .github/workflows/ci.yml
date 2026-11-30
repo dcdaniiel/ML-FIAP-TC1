@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-tests:
+    name: Lint (Ruff) e Testes (Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup uv e Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Instalar dependências travadas
+        run: uv sync --frozen --extra dev
+
+      - name: Validar estilo e lint
+        run: uv run ruff check .
+
+      - name: Executar suíte de testes
+        run: uv run pytest -v
+
+  docker-smoke-test:
+    name: Build Docker e Smoke Test da API
+    runs-on: ubuntu-latest
+    needs: [lint-and-tests]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build da imagem de produção
+        run: docker build -t churn-api:ci .
+
+      - name: Subir container e validar /health, /predict e /metrics
+        run: |
+          docker run -d --name churn-api-ci -p 8000:8000 churn-api:ci
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/health | grep -q '"model_loaded":true'; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS -X POST http://127.0.0.1:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"gender":"Female","SeniorCitizen":0,"Partner":"No","Dependents":"No","tenure":3,"PhoneService":"Yes","MultipleLines":"No","InternetService":"Fiber optic","OnlineSecurity":"No","OnlineBackup":"No","DeviceProtection":"No","TechSupport":"No","StreamingTV":"Yes","StreamingMovies":"No","Contract":"Month-to-month","PaperlessBilling":"Yes","PaymentMethod":"Electronic check","MonthlyCharges":85.5,"TotalCharges":256.5}' \
+            | grep -q '"churn_probability"'
+          curl -fsS http://127.0.0.1:8000/metrics/summary | grep -q '"p95_ms"'
+          curl -fsS http://127.0.0.1:8000/metrics | grep -q 'churn_predictions_total'
+
+      - name: Encerrar container de teste
+        if: always()
+        run: |
+          docker logs churn-api-ci || true
+          docker rm -f churn-api-ci || true
+
+  terraform-validate:
+    name: Terraform Format e Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - name: Validar formatação HCL
+        run: terraform fmt -check -recursive infra/terraform
+
+      - name: Inicializar sem backend remoto
+        run: terraform -chdir=infra/terraform init -backend=false
+
+      - name: Validar sintaxe e referências AWS
+        run: terraform -chdir=infra/terraform validate
