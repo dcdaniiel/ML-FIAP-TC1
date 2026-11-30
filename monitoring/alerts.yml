@@ -1,0 +1,52 @@
+groups:
+  - name: churn_api_production_alerts
+    rules:
+      - alert: ChurnApiDown
+        expr: up{job="churn-api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          layer: engineering
+        annotations:
+          summary: "API de Churn indisponível"
+          description: "O scrape Prometheus em api:8000/metrics falhou por mais de 30s."
+
+      - alert: ChurnModelNotLoaded
+        expr: churn_model_loaded == 0
+        for: 30s
+        labels:
+          severity: critical
+          layer: ml
+        annotations:
+          summary: "Modelo campeão não carregado na API"
+          description: "A API está degradada (503) sem o artefato models/model.joblib em memória."
+
+      - alert: ChurnHighLatencyP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(churn_http_request_duration_seconds_bucket{path="/predict"}[5m]))) > 0.25
+        for: 2m
+        labels:
+          severity: warning
+          layer: fastapi
+        annotations:
+          summary: "Latência p95 do /predict acima de 250ms"
+          description: "A cauda p95 do endpoint /predict excedeu 250ms nos últimos 2 minutos."
+
+      - alert: ChurnHighErrorRate5xx
+        expr: 100 * sum(rate(churn_http_requests_total{status_code=~"5.."}[5m])) / clamp_min(sum(rate(churn_http_requests_total[5m])), 1e-9) > 5
+        for: 2m
+        labels:
+          severity: critical
+          layer: fastapi
+        annotations:
+          summary: "Taxa de erros 5xx acima de 5%"
+          description: "Mais de 5% das requisições HTTP retornaram erro 5xx nos últimos 5 minutos."
+
+      - alert: ChurnScoreDriftHigh
+        expr: sum(increase(churn_predictions_total{prediction="true"}[10m])) / clamp_min(sum(increase(churn_predictions_total[10m])), 1) > 0.60 and sum(increase(churn_predictions_total[10m])) >= 20
+        for: 5m
+        labels:
+          severity: warning
+          layer: ml
+        annotations:
+          summary: "Possível drift: taxa de churn previsto acima de 60%"
+          description: "A proporção de predições positivas desviou fortemente da taxa histórica (~26,5%)."

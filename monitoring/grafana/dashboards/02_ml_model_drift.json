@@ -1,0 +1,224 @@
+{
+  "uid": "churn-02-ml-drift",
+  "title": "02. Machine Learning — Inferência, Score Drift e Data Drift",
+  "tags": ["ml", "churn", "drift", "inference", "production"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Modelo Carregado",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "OK", "color": "green" } } }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [{ "refId": "A", "expr": "churn_model_loaded" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Tempo de Carga do Modelo (ms)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
+      "fieldConfig": { "defaults": { "unit": "ms", "decimals": 1 }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "1000 * churn_model_load_duration_seconds" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Total de Predições",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
+      "targets": [{ "refId": "A", "expr": "sum(churn_predictions_total)" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Churn Previsto em Produção (%)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 0, "w": 4, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 45 },
+              { "color": "red", "value": 60 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(churn_predictions_total{prediction=\"true\"}) / clamp_min(sum(churn_predictions_total), 1)"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Erros de Modelo",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 16, "y": 0, "w": 4, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [{ "refId": "A", "expr": "sum(churn_model_errors_total) or vector(0)" }]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Threshold Ativo",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 20, "y": 0, "w": 4, "h": 4 },
+      "fieldConfig": { "defaults": { "decimals": 2 }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "churn_offline_metric{split=\"config\",metric=\"threshold\"}" }]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Latência Pura de Inferência ML (predict_proba) — p50, p80, p95, p99 (ms)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 4, "w": 14, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "p50",
+          "expr": "1000 * histogram_quantile(0.50, sum by (le) (rate(churn_inference_duration_seconds_bucket[5m])))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "p80",
+          "expr": "1000 * histogram_quantile(0.80, sum by (le) (rate(churn_inference_duration_seconds_bucket[5m])))"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "p95",
+          "expr": "1000 * histogram_quantile(0.95, sum by (le) (rate(churn_inference_duration_seconds_bucket[5m])))"
+        },
+        {
+          "refId": "D",
+          "legendFormat": "p99",
+          "expr": "1000 * histogram_quantile(0.99, sum by (le) (rate(churn_inference_duration_seconds_bucket[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "bargauge",
+      "title": "Benchmark Offline do Campeão (Teste — Corte Ótimo)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 14, "y": 4, "w": 10, "h": 8 },
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "decimals": 3 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{metric}}",
+          "expr": "churn_offline_metric{split=\"test_optimal\"}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Score Drift — Quantis p10, p50 e p90 da Probabilidade de Churn",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 7 },
+      "fieldConfig": { "defaults": { "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Score p10",
+          "expr": "histogram_quantile(0.10, sum by (le) (rate(churn_prediction_probability_bucket[5m])))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Score p50",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(churn_prediction_probability_bucket[5m])))"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Score p90",
+          "expr": "histogram_quantile(0.90, sum by (le) (rate(churn_prediction_probability_bucket[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Predições por Faixa de Risco (5m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Risco {{risk_level}}",
+          "expr": "sum by (risk_level) (increase(churn_predictions_total[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Data Drift (Numéricas) — Mediana p50 de tenure e MonthlyCharges",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 19, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "tenure p50 (meses)",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(churn_input_feature_tenure_months_bucket[5m])))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "MonthlyCharges p50",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(churn_input_feature_monthly_charges_bucket[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Data Drift (Top-2 Categóricas) — Contract e InternetService (5m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 19, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Contract={{contract}}",
+          "expr": "sum by (contract) (increase(churn_input_contract_total[5m]))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Internet={{internet_service}}",
+          "expr": "sum by (internet_service) (increase(churn_input_internet_service_total[5m]))"
+        }
+      ]
+    }
+  ]
+}

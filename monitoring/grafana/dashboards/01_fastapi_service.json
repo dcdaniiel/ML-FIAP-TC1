@@ -1,0 +1,181 @@
+{
+  "uid": "churn-01-fastapi",
+  "title": "01. FastAPI — Latência (p50/p80/p95/p99), RPS, Erros e Saturação",
+  "tags": ["fastapi", "red", "sla", "latency", "production"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "API Disponível (UP)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [{ "refId": "A", "expr": "up{job=\"churn-api\"}" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Throughput Total (RPS)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 4, "y": 0, "w": 5, "h": 4 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "decimals": 2 }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "sum(rate(churn_http_requests_total[1m]))" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Taxa de Erro 4xx (%)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 9, "y": 0, "w": 5, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 2 },
+              { "color": "red", "value": 10 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(rate(churn_http_requests_total{status_code=~\"4..\"}[5m])) / clamp_min(sum(rate(churn_http_requests_total[5m])), 1e-9)"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Taxa de Erro 5xx (%)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 14, "y": 0, "w": 5, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(rate(churn_http_requests_total{status_code=~\"5..\"}[5m])) / clamp_min(sum(rate(churn_http_requests_total[5m])), 1e-9)"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Em Andamento (Saturação)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 19, "y": 0, "w": 5, "h": 4 },
+      "targets": [{ "refId": "A", "expr": "sum(churn_http_requests_in_progress)" }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Latência HTTP /predict — p50, p80, p95 e p99 (ms)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 4, "w": 14, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "p50",
+          "expr": "1000 * histogram_quantile(0.50, sum by (le) (rate(churn_http_request_duration_seconds_bucket{path=\"/predict\"}[5m])))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "p80",
+          "expr": "1000 * histogram_quantile(0.80, sum by (le) (rate(churn_http_request_duration_seconds_bucket{path=\"/predict\"}[5m])))"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "p95",
+          "expr": "1000 * histogram_quantile(0.95, sum by (le) (rate(churn_http_request_duration_seconds_bucket{path=\"/predict\"}[5m])))"
+        },
+        {
+          "refId": "D",
+          "legendFormat": "p99",
+          "expr": "1000 * histogram_quantile(0.99, sum by (le) (rate(churn_http_request_duration_seconds_bucket{path=\"/predict\"}[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Latência p95 por Rota (ms)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 14, "y": 4, "w": 10, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{path}}",
+          "expr": "1000 * histogram_quantile(0.95, sum by (le, path) (rate(churn_http_request_duration_seconds_bucket[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Requisições por Segundo (RPS) por Status Code",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "HTTP {{status_code}}",
+          "expr": "sum by (status_code) (rate(churn_http_requests_total[1m]))"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Tamanho de Payload /predict — p95 (bytes)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Request p95",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(churn_http_request_size_bytes_bucket{path=\"/predict\"}[5m])))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Response p95",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(churn_http_response_size_bytes_bucket{path=\"/predict\"}[5m])))"
+        }
+      ]
+    }
+  ]
+}
