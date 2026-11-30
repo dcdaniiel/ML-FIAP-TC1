@@ -1,0 +1,13 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: churn-api:latest
+    container_name: churn-api
+    ports:
+      - "8000:8000"
+    environment:
+      CHURN_MODEL_PATH: /app/models/model.joblib
+      CHURN_SEED: "42"
+    restart: unless-stopped
