@@ -65,13 +65,16 @@ docker run --rm -p 8000:8000 churn-api
 
 ```text
 .
+├── .github/workflows/    # CI (ruff, pytest, docker smoke, terraform) e CD AWS (OIDC + ECS)
 ├── data/
 │   ├── raw/              # dataset Telco Customer Churn (versionado para reprodutibilidade)
 │   └── processed/        # base limpa gerada pelo pipeline de treino
 ├── docs/                 # trilha sequencial: ML Canvas, guias auxiliares e Model Card
+├── infra/terraform/      # IaC AWS: VPC, ECR imutável, ECS Fargate, ALB, IAM OIDC e alarmes
 ├── models/               # modelo campeão (.joblib) e metadados (.json)
 ├── monitoring/           # Prometheus (scrape + alertas) e 3 dashboards Grafana (FastAPI, ML e Runtime)
 ├── notebooks/            # experimentação executada (EDA e comparação no MLflow)
+├── scripts/              # simulador de tráfego normal e drift para testes nos dashboards
 ├── src/churn/            # código produtivo modular
 │   ├── config.py         # caminhos, variáveis de ambiente, seed global e constantes
 │   ├── data.py           # carga, limpeza determinística e split estratificado
@@ -238,6 +241,12 @@ curl http://localhost:8000/metrics
 uv run pytest
 uv run ruff check .
 ```
+
+### 5. CI/CD (GitHub Actions) e Infraestrutura AWS (Terraform)
+
+- **CI (`.github/workflows/ci.yml`):** em todo PR/push executa `ruff`, `pytest`, build Docker + *smoke test* real de `/health`, `/predict` e `/metrics`, além de `terraform fmt -check` e `terraform validate`.
+- **CD AWS (`.github/workflows/cd-aws.yml`):** autentica via **GitHub OIDC** (sem chaves AWS estáticas), faz push de imagem imutável (`SHA`) no Amazon ECR e realiza deploy no **Amazon ECS Fargate** com *circuit breaker* e rollback automático.
+- **Terraform (`infra/terraform/`):** provisiona VPC, ALB, ECS Fargate, Auto Scaling, ECR imutável, IAM de menor privilégio e alarmes CloudWatch (`5xx`, latência **p95 > 250ms** e CPU). Instruções passo a passo em [infra/terraform/README.md](infra/terraform/README.md).
 
 ---
 

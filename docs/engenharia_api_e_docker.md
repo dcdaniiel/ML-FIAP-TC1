@@ -132,12 +132,14 @@ O container empacota Python, dependências exatas (`uv.lock`), código (`src/`) 
 | **Usuário não-root (`appuser`)** | Boa prática de segurança em produção |
 | **`HEALTHCHECK` nativo em `/health`** | Permite ao Docker/orquestrador detectar falhas automaticamente |
 
-### Evolução opcional para produção em nuvem
+### Deploy em nuvem com Terraform IaC e CI/CD
 
-Com o `Dockerfile` pronto, o mesmo container pode ser publicado sem alterar o código da API em:
-- **AWS:** Amazon ECS Fargate ou AWS App Runner (imagem no ECR).
-- **GCP:** Google Cloud Run (escala a zero e HTTPS automático).
-- **Azure:** Azure Container Apps.
+Este repositório inclui a infraestrutura como código completa em `infra/terraform/` e os pipelines automatizados em `.github/workflows/`:
+
+- **CI (`.github/workflows/ci.yml`):** roda em todo PR e push em `main` — `ruff check`, `pytest`, build Docker + *smoke test* ao vivo (`/health`, `/predict`, `/metrics`, `/metrics/summary`) e `terraform fmt/validate`.
+- **CD AWS via OIDC (`.github/workflows/cd-aws.yml`):** autentica na AWS sem chaves estáticas (`id-token: write`), publica imagem **imutável** no Amazon ECR (`scan_on_push = true`) com a tag do SHA do commit e faz deploy no **Amazon ECS Fargate** com *deployment circuit breaker* e rollback automático.
+- **Terraform (`infra/terraform/`):** provisiona VPC em 2 AZs, Security Groups isolados (tasks só aceitam tráfego do ALB), Amazon ECR, ECS Fargate + ALB + Auto Scaling (70% CPU), IAM de menor privilégio (com proteção *confused deputy* e `iam:PassRole` escopado) e alarmes CloudWatch (5xx, latência p95 > 250ms e CPU > 85%).
+- **Outras nuvens compatíveis com o mesmo `Dockerfile`:** Google Cloud Run (GCP) e Azure Container Apps (Azure).
 
 ---
 
