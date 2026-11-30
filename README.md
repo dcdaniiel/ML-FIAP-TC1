@@ -4,34 +4,51 @@
 
 # ML-FIAP-TC1 - Pipeline Preditivo de Churn
 
-Tech Challenge da Fase 1 da Pós Tech em Machine Learning Engineering (FIAP, turma 13MLET).
+Tech Challenge da Fase 1 da Pós Tech em Machine Learning Engineering (FIAP).
 
-Uma operadora de telecomunicações está perdendo clientes. O objetivo é construir, da análise exploratória ao modelo servido via API, um classificador de propensão a churn usando o ecossistema Scikit-Learn (regressão logística, árvores/ensembles e MLP) e expô-lo com FastAPI.
+Uma operadora de telecomunicações está perdendo clientes em ritmo acelerado. Este repositório implementa o pipeline completo — da análise exploratória (EDA) e formulação de negócio ao modelo campeão servido via API REST (FastAPI) e empacotado com Docker — utilizando o ecossistema **Scikit-Learn** (Regressão Logística, Random Forest e MLPClassifier) com rastreamento de experimentos no **MLflow**.
 
 ## Estrutura
 
-```
+```text
 .
 ├── data/
-│   ├── raw/            # dataset bruto (não versionado)
-│   └── processed/      # dados tratados (não versionado)
-├── docs/               # ML Canvas, Model Card e demais documentos
-├── models/             # artefatos .joblib (não versionados)
-├── notebooks/          # experimentação (EDA, baselines, comparação)
-├── src/churn/          # código produtivo
-│   ├── config.py       # caminhos, seed e constantes
-│   ├── data.py         # carga e limpeza
-│   ├── features.py     # pré-processamento
-│   ├── evaluate.py     # métricas de avaliação
-│   ├── train.py        # treino, comparação e registro no MLflow
-│   ├── predict.py      # inferência com o modelo campeão
-│   └── api/main.py     # FastAPI (/health, /predict)
-└── tests/              # pytest
+│   ├── raw/            # dataset Telco Customer Churn (versionado para reprodutibilidade)
+│   └── processed/      # base limpa gerada pelo pipeline de treino
+├── docs/               # ML Canvas, Model Card e materiais técnicos de apoio
+├── models/             # modelo campeão (.joblib) e metadados (.json)
+├── notebooks/          # experimentação executada (EDA e comparação no MLflow)
+├── src/churn/          # código produtivo modular
+│   ├── config.py       # caminhos, seed global e constantes
+│   ├── data.py         # carga, limpeza determinística e split estratificado
+│   ├── features.py     # pré-processamento (ColumnTransformer)
+│   ├── evaluate.py     # métricas e otimização de threshold na validação
+│   ├── train.py        # treino, validação cruzada, MLflow e export do campeão
+│   ├── predict.py      # carga do modelo campeão e inferência
+│   └── api/main.py     # API FastAPI (/health, /predict)
+├── tests/              # suíte automatizada com pytest
+├── Dockerfile          # imagem produtiva da API de inferência
+└── docker-compose.yml  # orquestração local do container da API
 ```
 
-Notebooks são para experimentação; tudo que vai para produção vive em `src/churn/` como módulo `.py`.
+Notebooks ficam restritos à experimentação; toda lógica produtiva vive em `src/churn/`.
 
-## Setup
+## Resultados dos Modelos
+
+Comparação com validação cruzada estratificada (`StratifiedKFold`, 5 folds no treino, `seed = 42`):
+
+| Modelo | ROC-AUC (CV) | PR-AUC (CV) | ROC-AUC (Teste) | PR-AUC (Teste) | F1 (Teste) | Recall (Teste) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Random Forest (campeão, corte 0,35)** | **0,848** | **0,663** | **0,842** | **0,655** | **0,621** | **0,711** |
+| Random Forest (corte padrão 0,50) | 0,848 | 0,663 | 0,842 | 0,655 | 0,586 | 0,519 |
+| Regressão Logística (baseline) | 0,846 | 0,662 | 0,842 | 0,634 | 0,606 | 0,561 |
+| Regressão Logística Balanceada | 0,846 | 0,660 | 0,842 | 0,633 | 0,614 | 0,783 |
+| MLPClassifier | 0,845 | 0,653 | 0,842 | 0,635 | 0,564 | 0,489 |
+| Dummy (piso — classe majoritária) | 0,500 | 0,265 | 0,500 | 0,265 | 0,000 | 0,000 |
+
+O campeão (`random_forest`) é escolhido pela validação cruzada (`cv_roc_auc`), tem seu corte de decisão (`0.35`) calibrado apenas nas probabilidades *out-of-fold* do treino e já está salvo em `models/model.joblib` com metadados em `models/metadata.json`. Detalhes completos em [docs/model_card.md](docs/model_card.md).
+
+## Setup Local
 
 Requisitos: Python 3.12 e [uv](https://docs.astral.sh/uv/).
 
@@ -39,80 +56,147 @@ Requisitos: Python 3.12 e [uv](https://docs.astral.sh/uv/).
 uv sync --extra dev
 ```
 
-Para os notebooks:
+Para executar os notebooks também:
 
 ```bash
 uv sync --extra dev --extra notebooks
 ```
 
-Variáveis de ambiente opcionais estão em `.env.example`.
+Variáveis de ambiente opcionais estão documentadas em `.env.example`.
 
 ## Execução
 
-Treinar os modelos e registrar no MLflow:
+### 1. Treinar e comparar os modelos (MLflow)
 
 ```bash
 uv run churn-train
 ```
 
-O comando limpa a base, salva a versão tratada em `data/processed/`, treina o chute e a regressão logística (normal e balanceada) com validação cruzada, registra cada modelo como um run no MLflow e salva o campeão em `models/model.joblib`.
+O comando limpa a base (`data/processed/telco_churn_clean.csv`), treina os 5 modelos (Dummy, Regressão Logística, Regressão Logística Balanceada, Random Forest e MLPClassifier) com validação cruzada estratificada, registra cada experimento no MLflow e exporta o campeão para `models/model.joblib` + `models/metadata.json`.
 
-Ver e comparar os runs:
+Para inspecionar os experimentos no MLflow:
 
 ```bash
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
 
-A interface fica em http://localhost:5000, no experimento `churn-telco`. O passo a passo comentado está em `notebooks/baseline_mlflow.ipynb`.
+Interface disponível em `http://localhost:5000` (experimento `churn-telco`).
 
-Rodar a API localmente:
+### 2. Subir a API de inferência localmente
+
+Como o modelo campeão já está versionado em `models/model.joblib`, a API pode ser executada imediatamente após o clone e `uv sync`:
 
 ```bash
 uv run churn-api
 ```
 
-A documentação interativa fica em http://localhost:8000/docs.
+Documentação interativa (Swagger UI): `http://localhost:8000/docs`.
 
-Rodar os testes:
+#### Exemplo de uso dos endpoints
+
+Verificar saúde da API:
+
+```bash
+curl http://localhost:8000/health
+```
+
+```json
+{
+  "status": "ok",
+  "version": "0.1.0",
+  "model_loaded": true,
+  "model_name": "random_forest"
+}
+```
+
+Solicitar previsão de propensão a churn:
+
+```bash
+curl -X POST http://localhost:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{
+    "gender": "Female",
+    "SeniorCitizen": 0,
+    "Partner": "No",
+    "Dependents": "No",
+    "tenure": 3,
+    "PhoneService": "Yes",
+    "MultipleLines": "No",
+    "InternetService": "Fiber optic",
+    "OnlineSecurity": "No",
+    "OnlineBackup": "No",
+    "DeviceProtection": "No",
+    "TechSupport": "No",
+    "StreamingTV": "Yes",
+    "StreamingMovies": "No",
+    "Contract": "Month-to-month",
+    "PaperlessBilling": "Yes",
+    "PaymentMethod": "Electronic check",
+    "MonthlyCharges": 85.5,
+    "TotalCharges": 256.5
+  }'
+```
+
+Resposta:
+
+```json
+{
+  "churn_probability": 0.6953,
+  "churn_prediction": true,
+  "risk_level": "alto",
+  "threshold": 0.35,
+  "model_name": "random_forest",
+  "model_version": "0.1.0"
+}
+```
+
+### 3. Executar com Docker
+
+Via Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+Ou diretamente com Docker:
+
+```bash
+docker build -t churn-api .
+docker run --rm -p 8000:8000 churn-api
+```
+
+A API ficará disponível em `http://localhost:8000/docs` com `HEALTHCHECK` configurado em `/health`.
+
+### 4. Testes e Lint
 
 ```bash
 uv run pytest
-```
-
-Lint:
-
-```bash
 uv run ruff check .
 ```
 
-## Dataset
+## Etapas do Projeto
 
-Sugerido: [Telco Customer Churn (IBM, Kaggle)](https://www.kaggle.com/datasets/blastchar/telco-customer-churn). Baixe o CSV para `data/raw/`.
+| Etapa | Foco | Entregável |
+| --- | --- | --- |
+| 1 | Entendimento e preparação: ML Canvas, EDA, métricas, baseline logístico | `docs/ml_canvas.md`, `notebooks/eda.ipynb`, baseline |
+| 2 | Modelagem: Random Forest, MLPClassifier, validação cruzada, MLflow | `notebooks/baseline_mlflow.ipynb`, `models/model.joblib` |
+| 3 | Engenharia: refatoração em `src/churn/`, `pytest`, FastAPI + Docker | Pacote modular, API `/health` e `/predict`, `Dockerfile` |
+| 4 | Documentação: Model Card, README final, vídeo STAR | `docs/model_card.md`, `README.md` |
 
-## Etapas
+## Reprodutibilidade
 
-| Etapa | Foco                                                                    | Entregável                           |
-| ----- | ----------------------------------------------------------------------- | ------------------------------------ |
-| 1     | Entendimento e preparação: ML Canvas, EDA, métricas, baseline logístico | Notebook de EDA + baseline           |
-| 2     | Modelagem: Random Forest, MLPClassifier, validação cruzada, comparação  | Tabela comparativa + modelo salvo    |
-| 3     | Engenharia: refatoração para `src/`, pytest, API FastAPI                | Repositório refatorado + API testada |
-| 4     | Documentação: Model Card, README final, vídeo STAR                      | Repositório final + vídeo            |
+- Seed global fixada em `churn.config.SEED` (`42`), aplicada via `set_seed()`.
+- Dependências travadas em `uv.lock` (Python `3.12`).
+- Dataset bruto, base tratada e modelo campeão versionados para execução imediata em qualquer máquina ou container.
 
-## Convenção de commits
+## Convenção de Commits
 
-Commits atômicos e mensagens no padrão [Conventional Commits](https://www.conventionalcommits.org/pt-br/):
-`<tipo>[escopo]: <descrição>` no imperativo, sem ponto final, até 50 caracteres. Regras, exemplos e fluxo em [CONTRIBUTING.md](CONTRIBUTING.md).
-
-Ative o template e a validação local uma vez após clonar:
+Commits atômicos seguindo [Conventional Commits](https://www.conventionalcommits.org/pt-br/). Regras, exemplos e ativação dos hooks locais em [CONTRIBUTING.md](CONTRIBUTING.md):
 
 ```bash
 git config core.hooksPath .githooks
 git config commit.template .gitmessage
 ```
-
-## Reprodutibilidade
-
-Seed global fixada em `churn.config.SEED` (42). Use `set_seed()` antes de qualquer treino.
 
 ## Documentação
 
