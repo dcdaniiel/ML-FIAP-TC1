@@ -1,16 +1,16 @@
 # ML Canvas - Churn Telecom
 
-> Preencher na Etapa 1.
+Formulação do problema preditivo de retenção de clientes da operadora de telecomunicações (Etapa 1).
 
 | Bloco | Conteúdo |
-|---|---|
-| Proposta de valor | |
-| Stakeholders | |
-| Decisão apoiada | |
-| Predição (tarefa de ML) | |
-| Fonte de dados | |
-| Features | |
-| Métrica técnica | ex.: F1, AUC-ROC |
-| Métrica de negócio | |
-| Coleta / atualização de dados | |
-| Avaliação offline / online | |
+| --- | --- |
+| **Proposta de valor** | Antecipar clientes com maior probabilidade de cancelamento (churn) para acionar campanhas proativas de retenção (desconto, revisão de plano ou suporte dedicado) antes da evasão, preservando receita recorrente (MRR/LTV) com custo controlado. |
+| **Stakeholders** | Diretoria Comercial e de Receita (patrocinadora), time de Retenção/CRM (usuário da lista priorizada de risco), Atendimento/Suporte Técnico (ações corretivas em clientes de fibra sem suporte) e Engenharia de ML/TI (manutenção do pipeline e da API). |
+| **Decisão apoiada** | Decidir **quais clientes abordar** em ações de retenção e com qual prioridade, convertendo a probabilidade de churn estimada pelo modelo em um corte de decisão (`threshold`) compatível com o orçamento e a capacidade operacional do time de CRM. |
+| **Predição (tarefa de ML)** | **Classificação binária supervisionada** com saída probabilística (`0` = permanece, `1` = cancela). Além da classe prevista, o modelo retorna a probabilidade contínua de churn (`0.0` a `1.0`) e uma faixa de risco (`baixo`, `médio`, `alto`) para priorização. |
+| **Fonte de dados** | Base pública **Telco Customer Churn (IBM / Kaggle)** em `data/raw/Telco-Customer-Churn.csv`: **7.043 clientes**, 21 colunas originais (19 features após remoção de `customerID` + 1 alvo `Churn`), com taxa global de churn de **26,54%** (1.869 cancelamentos vs. 5.174 retenções). |
+| **Features** | **Numéricas (4):** `SeniorCitizen` (0/1), `tenure` (meses de contrato), `MonthlyCharges` (mensalidade), `TotalCharges` (gasto acumulado, com 11 vazios em `tenure = 0` preenchidos com `0.0`).<br>**Categóricas (15):** perfil (`gender`, `Partner`, `Dependents`), serviços (`PhoneService`, `MultipleLines`, `InternetService`, `OnlineSecurity`, `OnlineBackup`, `DeviceProtection`, `TechSupport`, `StreamingTV`, `StreamingMovies`) e faturamento/contrato (`Contract`, `PaperlessBilling`, `PaymentMethod`). |
+| **Métrica técnica** | **Seleção de modelo (independente de corte):** `ROC-AUC` (principal) e `PR-AUC` (sensível à classe minoritária), medidas via validação cruzada estratificada de 5 folds (`StratifiedKFold`).<br>**Avaliação operacional (no corte escolhido):** `Recall`, `Precision` e `F1` (ver justificativa completa em `docs/metricas_de_avaliacao.md`). |
+| **Métrica de negócio** | **Receita retida líquida (lucro da campanha de retenção)** e **taxa de redução de churn** nos segmentos acionados, equilibrando o custo do falso negativo (perda de ~12 mensalidades de um cliente que sai) contra o custo muito menor do falso positivo (oferta de retenção para quem ficaria). Complementarmente, `Lift@20%` para campanhas com capacidade fixa de contato. |
+| **Coleta / atualização de dados** | Snapshot tabular mensal extraído do CRM e do sistema de faturamento da operadora. Em operação, recomenda-se re-escoragem semanal/mensal dos clientes ativos via API (`POST /predict`) e retreinamento periódico (trimestral ou sob detecção de drift) registrando novas versões no MLflow. |
+| **Avaliação offline / online** | **Offline:** split estratificado 80/20 (`seed = 42`), comparação entre piso (`DummyClassifier`), baseline (`LogisticRegression`), ensemble (`RandomForestClassifier`) e rede neural (`MLPClassifier`) por CV 5-fold no treino; otimização do corte na validação; prova final única no conjunto de teste.<br>**Online (produção futura):** monitoramento de latência/disponibilidade (`/health`), drift de features/probabilidades e teste A/B (grupo controle vs. grupo tratado pela campanha) para medir o incremento real de retenção. |
