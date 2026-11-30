@@ -1,49 +1,99 @@
-"""API de inferência (FastAPI). Endpoints obrigatórios: /health e /predict."""
+"""API de inferência (FastAPI) com Swagger enriquecido, logs JSON e métricas Prometheus."""
 
 from __future__ import annotations
 
+import logging
+import time
+import uuid
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sklearn.pipeline import Pipeline
 
 from churn import __version__, config
+from churn.observability import (
+    MODEL_ERRORS_TOTAL,
+    MODEL_LOADED_GAUGE,
+    configure_logging,
+    log_event,
+    observe_http_request,
+    observe_prediction,
+    prometheus_payload,
+    tracker,
+)
 from churn.predict import load_metadata, load_model, predict_one
+
+logger = configure_logging()
 
 YesNo = Literal["Yes", "No"]
 YesNoInternet = Literal["Yes", "No", "No internet service"]
+
+OPENAPI_TAGS = [
+    {
+        "name": "Operação",
+        "description": "Verificação de saúde e disponibilidade do modelo em memória.",
+    },
+    {
+        "name": "Inferência",
+        "description": "Classificação de propensão a churn com probabilidade e faixa de risco.",
+    },
+    {
+        "name": "Observabilidade",
+        "description": "Métricas Prometheus (Grafana) e resumo de latência (p50, p80, p95, p99).",
+    },
+]
+
+HIGH_RISK_EXAMPLE = {
+    "gender": "Female",
+    "SeniorCitizen": 0,
+    "Partner": "No",
+    "Dependents": "No",
+    "tenure": 3,
+    "PhoneService": "Yes",
+    "MultipleLines": "No",
+    "InternetService": "Fiber optic",
+    "OnlineSecurity": "No",
+    "OnlineBackup": "No",
+    "DeviceProtection": "No",
+    "TechSupport": "No",
+    "StreamingTV": "Yes",
+    "StreamingMovies": "No",
+    "Contract": "Month-to-month",
+    "PaperlessBilling": "Yes",
+    "PaymentMethod": "Electronic check",
+    "MonthlyCharges": 85.5,
+    "TotalCharges": 256.5,
+}
+
+LOW_RISK_EXAMPLE = {
+    "gender": "Male",
+    "SeniorCitizen": 0,
+    "Partner": "Yes",
+    "Dependents": "Yes",
+    "tenure": 65,
+    "PhoneService": "Yes",
+    "MultipleLines": "Yes",
+    "InternetService": "DSL",
+    "OnlineSecurity": "Yes",
+    "OnlineBackup": "Yes",
+    "DeviceProtection": "Yes",
+    "TechSupport": "Yes",
+    "StreamingTV": "No",
+    "StreamingMovies": "No",
+    "Contract": "Two year",
+    "PaperlessBilling": "No",
+    "PaymentMethod": "Credit card (automatic)",
+    "MonthlyCharges": 64.0,
+    "TotalCharges": 4160.0,
+}
 
 
 class CustomerFeatures(BaseModel):
     """Atributos de entrada de um cliente de telecom para previsão de churn."""
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "example": {
-                "gender": "Female",
-                "SeniorCitizen": 0,
-                "Partner": "No",
-                "Dependents": "No",
-                "tenure": 3,
-                "PhoneService": "Yes",
-                "MultipleLines": "No",
-                "InternetService": "Fiber optic",
-                "OnlineSecurity": "No",
-                "OnlineBackup": "No",
-                "DeviceProtection": "No",
-                "TechSupport": "No",
-                "StreamingTV": "Yes",
-                "StreamingMovies": "No",
-                "Contract": "Month-to-month",
-                "PaperlessBilling": "Yes",
-                "PaymentMethod": "Electronic check",
-                "MonthlyCharges": 85.5,
-                "TotalCharges": 256.5,
-            }
-        }
-    )
+    model_config = ConfigDict(json_schema_extra={"example": HIGH_RISK_EXAMPLE})
 
     gender: Literal["Female", "Male"]
     SeniorCitizen: Literal[0, 1] = Field(description="1 se cliente idoso, 0 caso contrário")
@@ -91,11 +141,66 @@ class PredictionResponse(BaseModel):
     model_version: str
 
 
+class LatencyPercentiles(BaseModel):
+    """Percentis de latência em milissegundos."""
+
+    avg_ms: float
+    p50_ms: float
+    p80_ms: float
+    p95_ms: float
+    p99_ms: float
+
+
+class PredictionStats(BaseModel):
+    """Estatísticas agregadas das inferências realizadas."""
+
+    total: int
+    predicted_churn_rate: float
+    by_risk_level: dict[str, int]
+
+
+class MetricsSummaryResponse(BaseModel):
+    """Resumo operacional de latência (p50, p80, p95, p99), erros e predições."""
+
+    total_requests: int
+    error_requests: int
+    error_rate: float
+    status_counts: dict[str, int]
+    latency_all_routes: LatencyPercentiles
+    latency_predict: LatencyPercentiles
+    predictions: PredictionStats
+
+
 @lru_cache(maxsize=1)
 def _cached_artifacts(model_path_str: str) -> tuple[Pipeline, dict[str, Any]]:
     """Mantém o pipeline e os metadados em memória entre requisições."""
-    model = load_model(config.MODEL_PATH)
-    metadata = load_metadata(config.MODEL_METADATA_PATH)
+    start = time.perf_counter()
+    try:
+        model = load_model(config.MODEL_PATH)
+        metadata = load_metadata(config.MODEL_PATH.with_name("metadata.json"))
+    except FileNotFoundError as exc:
+        MODEL_LOADED_GAUGE.set(0)
+        MODEL_ERRORS_TOTAL.labels(error_type="model_not_found").inc()
+        log_event(
+            logger,
+            logging.ERROR,
+            "model_load_failed",
+            model_path=model_path_str,
+            error=str(exc),
+        )
+        raise
+
+    load_ms = round((time.perf_counter() - start) * 1000, 3)
+    MODEL_LOADED_GAUGE.set(1)
+    log_event(
+        logger,
+        logging.INFO,
+        "model_loaded",
+        model_path=model_path_str,
+        model_name=str(metadata.get("champion_model", "unknown")),
+        threshold=float(metadata.get("optimal_threshold", config.DEFAULT_THRESHOLD)),
+        load_ms=load_ms,
+    )
     return model, metadata
 
 
@@ -112,13 +217,61 @@ def clear_model_cache() -> None:
 app = FastAPI(
     title="Churn Prediction API",
     version=__version__,
-    description="Tech Challenge Fase 1 - propensão de churn de clientes de telecom.",
+    description=(
+        "Tech Challenge Fase 1 — API de inferência de propensão a churn em telecomunicações "
+        "com logs estruturados em JSON, rastreamento de latência (p50, p80, p95, p99) "
+        "e exportação de métricas para Prometheus/Grafana."
+    ),
+    openapi_tags=OPENAPI_TAGS,
+    docs_url="/docs",
+    redoc_url="/redoc",
 )
 
 
-@app.get("/health", response_model=HealthResponse)
+@app.middleware("http")
+async def observability_middleware(request: Request, call_next) -> Response:
+    """Mede latência, propaga X-Request-ID, grava métricas e emite log estruturado."""
+    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    request.state.request_id = request_id
+    path = request.url.path
+    start = time.perf_counter()
+
+    response = await call_next(request)
+    duration_seconds = time.perf_counter() - start
+    duration_ms = round(duration_seconds * 1000, 3)
+
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Process-Time-Ms"] = f"{duration_ms:.3f}"
+
+    if path != "/metrics":
+        observe_http_request(
+            method=request.method,
+            path=path,
+            status_code=response.status_code,
+            duration_seconds=duration_seconds,
+        )
+        log_event(
+            logger,
+            logging.INFO if response.status_code < 400 else logging.WARNING,
+            "http_request",
+            request_id=request_id,
+            method=request.method,
+            path=path,
+            status_code=response.status_code,
+            duration_ms=duration_ms,
+        )
+
+    return response
+
+
+@app.get(
+    "/health",
+    response_model=HealthResponse,
+    tags=["Operação"],
+    summary="Verifica disponibilidade da API e do modelo",
+)
 def health() -> HealthResponse:
-    """Verifica se a API está no ar e se o modelo campeão está disponível."""
+    """Verifica se a API está no ar e se o modelo campeão está carregado."""
     try:
         _, metadata = get_artifacts()
         return HealthResponse(
@@ -129,28 +282,101 @@ def health() -> HealthResponse:
         )
     except FileNotFoundError:
         return HealthResponse(
-            status="ok",
+            status="degraded",
             version=__version__,
             model_loaded=False,
             model_name="unavailable",
         )
 
 
-@app.post("/predict", response_model=PredictionResponse)
-def predict(customer: CustomerFeatures) -> PredictionResponse:
+@app.post(
+    "/predict",
+    response_model=PredictionResponse,
+    tags=["Inferência"],
+    summary="Prevê a propensão de churn de um cliente",
+    responses={
+        503: {"description": "Modelo campeão indisponível no disco"},
+    },
+)
+def predict(
+    request: Request,
+    customer: Annotated[
+        CustomerFeatures,
+        Body(
+            openapi_examples={
+                "alto_risco": {
+                    "summary": "Cliente de alto risco (contrato mensal + fibra)",
+                    "description": "Perfil típico com alta propensão a cancelamento.",
+                    "value": HIGH_RISK_EXAMPLE,
+                },
+                "baixo_risco": {
+                    "summary": "Cliente de baixo risco (contrato 2 anos + débito automático)",
+                    "description": "Perfil estável com longa permanência e adicionais ativos.",
+                    "value": LOW_RISK_EXAMPLE,
+                },
+            }
+        ),
+    ],
+) -> PredictionResponse:
     """Recebe os atributos de um cliente e retorna sua propensão a churn."""
+    start = time.perf_counter()
     try:
         model, metadata = get_artifacts()
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     threshold = float(metadata.get("optimal_threshold", config.DEFAULT_THRESHOLD))
+    model_name = str(metadata.get("champion_model", "unknown"))
     result = predict_one(customer.model_dump(), model=model, threshold=threshold)
+    inference_ms = round((time.perf_counter() - start) * 1000, 3)
+
+    observe_prediction(
+        probability=result["churn_probability"],
+        prediction=result["churn_prediction"],
+        risk_level=result["risk_level"],
+        model_name=model_name,
+    )
+    log_event(
+        logger,
+        logging.INFO,
+        "prediction_served",
+        request_id=getattr(request.state, "request_id", None),
+        model_name=model_name,
+        churn_probability=result["churn_probability"],
+        churn_prediction=result["churn_prediction"],
+        risk_level=result["risk_level"],
+        threshold=result["threshold"],
+        inference_ms=inference_ms,
+    )
+
     return PredictionResponse(
         **result,
-        model_name=str(metadata.get("champion_model", "unknown")),
+        model_name=model_name,
         model_version=__version__,
     )
+
+
+@app.get(
+    "/metrics",
+    tags=["Observabilidade"],
+    summary="Exposição de métricas no formato Prometheus",
+    include_in_schema=True,
+)
+def metrics_prometheus() -> Response:
+    """Endpoint coletado pelo Prometheus para alimentar os dashboards no Grafana."""
+    payload, content_type = prometheus_payload()
+    return Response(content=payload, media_type=content_type)
+
+
+@app.get(
+    "/metrics/summary",
+    response_model=MetricsSummaryResponse,
+    tags=["Observabilidade"],
+    summary="Resumo JSON de latência (p50, p80, p95, p99), erros e predições",
+)
+def metrics_summary() -> MetricsSummaryResponse:
+    """Retorna percentis de latência (p50, p80, p95, p99), taxa de erro e distribuição de risco."""
+    return MetricsSummaryResponse(**tracker.snapshot())
 
 
 def run() -> None:
