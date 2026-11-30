@@ -139,6 +139,51 @@ def test_observability_headers_and_metrics_endpoints():
         assert expected_metric in prom.text
 
 
+def test_feedback_and_drift_monitoring_endpoints(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PREDICTION_STORE_PATH", tmp_path / "api_preds.db")
+    clear_model_cache()
+    try:
+        pred_ids = []
+        for idx in range(12):
+            payload = HIGH_RISK_CUSTOMER if idx % 2 == 0 else LOW_RISK_CUSTOMER
+            resp = client.post("/predict", json=payload)
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["prediction_id"].startswith("pred-")
+            pred_ids.append((body["prediction_id"], idx % 2 == 0))
+
+        for pid, actual in pred_ids:
+            fb = client.post(
+                "/feedback",
+                json={"prediction_id": pid, "actual_churn": actual, "is_control": True},
+            )
+            assert fb.status_code == 200
+            assert fb.json()["status"] == "recorded"
+
+        missing = client.post(
+            "/feedback",
+            json={"prediction_id": "pred-doesnotexist", "actual_churn": True},
+        )
+        assert missing.status_code == 404
+
+        drift = client.get("/monitoring/drift")
+        assert drift.status_code == 200
+        d = drift.json()
+        assert d["predictions_in_window"] == 12
+        assert d["score_drift"]["psi"] is not None
+        assert "Contract" in d["feature_drift"]
+        assert d["online_quality"]["labeled_count"] == 12
+        assert d["online_quality"]["metrics"]["roc_auc"] >= 0.9
+
+        prom = client.get("/metrics")
+        assert "churn_score_psi" in prom.text
+        assert "churn_feature_psi" in prom.text
+        assert "churn_online_quality_metric" in prom.text
+        assert "churn_labeled_predictions_total" in prom.text
+    finally:
+        clear_model_cache()
+
+
 def test_swagger_and_openapi_expose_examples():
     docs = client.get("/docs")
     assert docs.status_code == 200

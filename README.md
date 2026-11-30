@@ -44,9 +44,11 @@ docker compose logs -f api
 # Ver o bootstrap automático do MLflow
 docker compose logs -f mlflow
 
-# Popular os dashboards Grafana com tráfego realístico (normal e com drift simulado)
-uv run python scripts/simulate_traffic.py -n 150
-uv run python scripts/simulate_traffic.py --mode drift -n 100
+# Popular os dashboards Grafana com tráfego realístico + feedback de ground truth
+uv run python scripts/simulate_traffic.py -n 150 --with-feedback
+# Simular Data/Score Drift (PSI crítico) ou Concept Drift (queda de ROC-AUC online)
+uv run python scripts/simulate_traffic.py --mode drift -n 120 --with-feedback
+uv run python scripts/simulate_traffic.py --mode concept-drift -n 120 --with-feedback
 
 # Parar os serviços mantendo os experimentos do MLflow salvos
 docker compose down
@@ -71,7 +73,7 @@ docker run --rm -p 8000:8000 churn-api
 │   └── processed/        # base limpa gerada pelo pipeline de treino
 ├── docs/                 # trilha sequencial: ML Canvas, guias auxiliares e Model Card
 ├── infra/terraform/      # IaC AWS: VPC, ECR imutável, ECS Fargate, ALB, IAM OIDC e alarmes
-├── models/               # modelo campeão (.joblib), metadados (.json) e fairness_report.json
+├── models/               # modelo campeão (.joblib), metadata.json, reference_profile.json e fairness_report.json
 ├── monitoring/           # Prometheus (scrape + alertas) e 3 dashboards Grafana (FastAPI, ML e Runtime)
 ├── notebooks/            # experimentação executada (EDA e comparação no MLflow)
 ├── scripts/              # simulador de tráfego normal e drift para testes nos dashboards
@@ -82,10 +84,11 @@ docker run --rm -p 8000:8000 churn-api
 │   ├── evaluate.py       # métricas e otimização de threshold na validação
 │   ├── train.py          # treino, validação cruzada, MLflow e export do campeão
 │   ├── fairness.py       # auditoria de equidade por subgrupo com Fairlearn
+│   ├── drift.py          # PSI (Score/Data Drift), PredictionStore SQLite e qualidade online
 │   ├── mlflow_boot.py    # bootstrap automático dos experimentos e servidor MLflow
 │   ├── predict.py        # carga do modelo campeão e inferência
 │   ├── observability.py  # logs JSON, percentis de latência (p50–p99) e Prometheus
-│   └── api/main.py       # API FastAPI (/health, /predict, /metrics, /metrics/summary)
+│   └── api/main.py       # API FastAPI (/health, /predict, /feedback, /monitoring/drift, /metrics)
 ├── tests/                # suíte automatizada com pytest (27 testes)
 ├── Dockerfile            # imagem produtiva isolada (Python 3.12-slim, usuário não-root)
 └── docker-compose.yml    # stack completa: API + MLflow + Prometheus + Grafana
