@@ -121,9 +121,22 @@ def test_observability_headers_and_metrics_endpoints():
 
     prom = client.get("/metrics")
     assert prom.status_code == 200
-    assert "churn_http_request_duration_seconds_bucket" in prom.text
-    assert "churn_predictions_total" in prom.text
-    assert "churn_prediction_probability_bucket" in prom.text
+    for expected_metric in (
+        "churn_http_request_duration_seconds_bucket",
+        "churn_http_requests_in_progress",
+        "churn_http_request_size_bytes_bucket",
+        "churn_http_response_size_bytes_bucket",
+        "churn_inference_duration_seconds_bucket",
+        "churn_model_load_duration_seconds",
+        "churn_offline_metric",
+        "churn_predictions_total",
+        "churn_prediction_probability_bucket",
+        "churn_input_feature_tenure_months_bucket",
+        "churn_input_feature_monthly_charges_bucket",
+        "churn_input_contract_total",
+        "churn_input_internet_service_total",
+    ):
+        assert expected_metric in prom.text
 
 
 def test_swagger_and_openapi_expose_examples():

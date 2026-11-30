@@ -30,8 +30,8 @@ Na primeira subida, o container `mlflow` executa automaticamente o treinamento i
 | **ReDoc (OpenAPI)** | `http://localhost:8000/redoc` | Visualizar o contrato completo da API |
 | **Latência p50–p99 (JSON)** | `http://localhost:8000/metrics/summary` | Consultar percentis `p50`, `p80`, `p95`, `p99`, taxa de erro e distribuição de risco |
 | **MLflow UI** | `http://localhost:5001` | Abrir o experimento `churn-telco`, comparar os 5 modelos e ver o campeão (`champion = true`) |
-| **Prometheus** | `http://localhost:9090` | Consultar métricas brutas (`churn_http_request_duration_seconds`, `churn_predictions_total`) |
-| **Grafana** | `http://localhost:3000` | Login `admin` / `admin` → **Dashboards → ML Monitoring → Churn API** |
+| **Prometheus** | `http://localhost:9090` | Consultar métricas brutas e as 5 regras de alerta em `/alerts` |
+| **Grafana** | `http://localhost:3000` | Login `admin` / `admin` → **Dashboards → ML Monitoring** (3 dashboards: `01. FastAPI`, `02. Machine Learning` e `03. Engenharia e Runtime`) |
 
 > **Porta do MLflow:** usa `5001` por padrão para evitar conflito com o AirPlay Receiver na porta `5000` do macOS. Para alterar: `MLFLOW_PORT=5000 docker compose up --build`.
 
@@ -66,7 +66,7 @@ docker run --rm -p 8000:8000 churn-api
 │   └── processed/        # base limpa gerada pelo pipeline de treino
 ├── docs/                 # trilha sequencial: ML Canvas, guias auxiliares e Model Card
 ├── models/               # modelo campeão (.joblib) e metadados (.json)
-├── monitoring/           # Prometheus e dashboard Grafana (p50/p80/p95/p99 e drift)
+├── monitoring/           # Prometheus (scrape + alertas) e 3 dashboards Grafana (FastAPI, ML e Runtime)
 ├── notebooks/            # experimentação executada (EDA e comparação no MLflow)
 ├── src/churn/            # código produtivo modular
 │   ├── config.py         # caminhos, variáveis de ambiente, seed global e constantes

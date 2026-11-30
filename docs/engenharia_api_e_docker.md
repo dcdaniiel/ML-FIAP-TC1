@@ -114,9 +114,9 @@ A **média** esconde picos de lentidão causados por *garbage collection*, carga
 | --- | --- | --- |
 | **Logs JSON (`stdout`)** | Eventos `model_loaded`, `model_load_failed`, `prediction_served` e `http_request` com `request_id`, `duration_ms` e sem PII | Investigação de falhas (`503`, `422`) e correlação ponta a ponta via `X-Request-ID` |
 | **Swagger / OpenAPI (`/docs` e `/redoc`)** | Endpoints agrupados por tags (`Operação`, `Inferência`, `Observabilidade`) e exemplos prontos (`alto_risco`, `baixo_risco`) | Validação interativa de contrato e integração rápida com times consumidores |
-| **Prometheus (`/metrics`)** | `churn_http_request_duration_seconds` (histograma), `churn_http_requests_total`, `churn_predictions_total`, `churn_prediction_probability` e `churn_model_loaded` | Alertas, cálculo de `histogram_quantile` (p50/p80/p95/p99) e monitoramento de *score drift* |
+| **Prometheus (`/metrics` + `alerts.yml`)** | Métricas HTTP (RED + saturação + payload), ML (latência pura, score drift, data drift de `tenure`/`MonthlyCharges`/`Contract`/`InternetService`, benchmark offline) e processo Python + 5 regras de alerta | Alertas de indisponibilidade, latência p95 > 250ms, erros 5xx > 5% e *score drift* |
 | **Resumo instantâneo (`/metrics/summary`)** | Janela deslizante em memória (`LatencyTracker`) | Consulta direta de `p50_ms`, `p80_ms`, `p95_ms`, `p99_ms`, taxa de erro e risco sem depender de ferramentas externas |
-| **Grafana (`monitoring/`)** | Datasource Prometheus e dashboard de 7 painéis pré-provisionados via Docker Compose | Visualização em tempo real de latência na cauda, RPS, taxa de erro e distribuição dos scores |
+| **Grafana (`monitoring/grafana/dashboards/`)** | **3 dashboards de produção** pré-provisionados na pasta `ML Monitoring`: `01. FastAPI` (9 painéis), `02. Machine Learning` (12 painéis) e `03. Engenharia e Runtime` (8 painéis) | Separação clara entre SLA da API, saúde/drift do modelo e recursos do container (CPU, RSS, GC, FDs) |
 
 ---
 
