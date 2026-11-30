@@ -15,6 +15,43 @@ services:
       - churn-net
     restart: unless-stopped
 
+  mlflow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: churn-api:latest
+    container_name: churn-mlflow
+    command: ["churn-mlflow"]
+    ports:
+      - "${MLFLOW_PORT:-5001}:5000"
+    environment:
+      MLFLOW_TRACKING_URI: sqlite:////mlflow/mlflow.db
+      MLFLOW_ARTIFACTS_DIR: /mlflow/mlruns
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+      CHURN_RAW_DATA_PATH: /app/data/raw/Telco-Customer-Churn.csv
+      CHURN_PROCESSED_DATA_PATH: /mlflow/telco_churn_clean.csv
+      CHURN_MODEL_PATH: /mlflow/model.joblib
+      CHURN_SEED: "42"
+      CHURN_LOG_LEVEL: INFO
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+      - mlflow_data:/mlflow
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    networks:
+      - churn-net
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v3.2.1
     container_name: churn-prometheus
@@ -49,3 +86,6 @@ services:
 networks:
   churn-net:
     driver: bridge
+
+volumes:
+  mlflow_data:
