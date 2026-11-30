@@ -1,9 +1,34 @@
 import mlflow
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
+from sklearn.neural_network import MLPClassifier
+from sklearn.preprocessing import StandardScaler
 
 from churn import config
 from churn.data import clean, split
-from churn.train import setup_mlflow, train_and_log
+from churn.train import build_pipeline, get_models, setup_mlflow, train_and_log
+
+
+def test_get_models_includes_linear_tree_and_mlp():
+    models = get_models()
+    classes = {type(model) for model in models.values()}
+    assert LogisticRegression in classes
+    assert RandomForestClassifier in classes
+    assert MLPClassifier in classes
+
+
+def test_build_pipeline_scales_linear_and_mlp_only():
+    rf_pipe = build_pipeline(RandomForestClassifier(n_estimators=10, random_state=42))
+    lr_pipe = build_pipeline(LogisticRegression())
+    mlp_pipe = build_pipeline(MLPClassifier(max_iter=10))
+
+    rf_num = {n: t for n, t, _ in rf_pipe.named_steps["preprocessor"].transformers}["numeric"]
+    lr_num = {n: t for n, t, _ in lr_pipe.named_steps["preprocessor"].transformers}["numeric"]
+    mlp_num = {n: t for n, t, _ in mlp_pipe.named_steps["preprocessor"].transformers}["numeric"]
+
+    assert rf_num == "passthrough"
+    assert isinstance(lr_num, StandardScaler)
+    assert isinstance(mlp_num, StandardScaler)
 
 
 def test_train_and_log_records_run(raw_df, tmp_path, monkeypatch):
