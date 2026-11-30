@@ -14,11 +14,13 @@ from sklearn.pipeline import Pipeline
 
 from churn import __version__, config
 from churn.observability import (
+    HTTP_REQUESTS_IN_PROGRESS,
     MODEL_ERRORS_TOTAL,
     MODEL_LOADED_GAUGE,
     configure_logging,
     log_event,
     observe_http_request,
+    observe_model_loaded,
     observe_prediction,
     prometheus_payload,
     tracker,
@@ -190,8 +192,9 @@ def _cached_artifacts(model_path_str: str) -> tuple[Pipeline, dict[str, Any]]:
         )
         raise
 
-    load_ms = round((time.perf_counter() - start) * 1000, 3)
-    MODEL_LOADED_GAUGE.set(1)
+    load_seconds = time.perf_counter() - start
+    load_ms = round(load_seconds * 1000, 3)
+    observe_model_loaded(metadata=metadata, model_version=__version__, load_seconds=load_seconds)
     log_event(
         logger,
         logging.INFO,
@@ -230,35 +233,49 @@ app = FastAPI(
 
 @app.middleware("http")
 async def observability_middleware(request: Request, call_next) -> Response:
-    """Mede latência, propaga X-Request-ID, grava métricas e emite log estruturado."""
+    """Mede latência, saturação, tamanho de payload, X-Request-ID e emite log JSON."""
     request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
     request.state.request_id = request_id
     path = request.url.path
+    method = request.method
+    req_size = int(request.headers.get("content-length") or 0)
     start = time.perf_counter()
 
-    response = await call_next(request)
+    if path != "/metrics":
+        HTTP_REQUESTS_IN_PROGRESS.labels(method=method, path=path).inc()
+    try:
+        response = await call_next(request)
+    finally:
+        if path != "/metrics":
+            HTTP_REQUESTS_IN_PROGRESS.labels(method=method, path=path).dec()
+
     duration_seconds = time.perf_counter() - start
     duration_ms = round(duration_seconds * 1000, 3)
+    resp_size = int(response.headers.get("content-length") or 0)
 
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Process-Time-Ms"] = f"{duration_ms:.3f}"
 
     if path != "/metrics":
         observe_http_request(
-            method=request.method,
+            method=method,
             path=path,
             status_code=response.status_code,
             duration_seconds=duration_seconds,
+            request_size_bytes=req_size,
+            response_size_bytes=resp_size,
         )
         log_event(
             logger,
             logging.INFO if response.status_code < 400 else logging.WARNING,
             "http_request",
             request_id=request_id,
-            method=request.method,
+            method=method,
             path=path,
             status_code=response.status_code,
             duration_ms=duration_ms,
+            request_bytes=req_size,
+            response_bytes=resp_size,
         )
 
     return response
@@ -327,14 +344,18 @@ def predict(
 
     threshold = float(metadata.get("optimal_threshold", config.DEFAULT_THRESHOLD))
     model_name = str(metadata.get("champion_model", "unknown"))
-    result = predict_one(customer.model_dump(), model=model, threshold=threshold)
-    inference_ms = round((time.perf_counter() - start) * 1000, 3)
+    payload = customer.model_dump()
+    result = predict_one(payload, model=model, threshold=threshold)
+    inference_seconds = time.perf_counter() - start
+    inference_ms = round(inference_seconds * 1000, 3)
 
     observe_prediction(
         probability=result["churn_probability"],
         prediction=result["churn_prediction"],
         risk_level=result["risk_level"],
         model_name=model_name,
+        inference_seconds=inference_seconds,
+        features=payload,
     )
     log_event(
         logger,

@@ -18,7 +18,11 @@ from churn import config
 
 LATENCY_BUCKETS_SECONDS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 1.0, 2.5)
 PROBABILITY_BUCKETS = (0.1, 0.2, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+PAYLOAD_BYTES_BUCKETS = (128, 256, 512, 1024, 2048, 4096, 8192, 16384)
+TENURE_BUCKETS = (0, 3, 6, 12, 24, 36, 48, 60, 72)
+MONTHLY_CHARGES_BUCKETS = (20, 35, 50, 65, 80, 95, 110, 130)
 
+# --- Camada FastAPI / HTTP (RED + Saturação) ---
 HTTP_REQUESTS_TOTAL = Counter(
     "churn_http_requests_total",
     "Total de requisições HTTP recebidas pela API.",
@@ -30,6 +34,54 @@ HTTP_REQUEST_DURATION_SECONDS = Histogram(
     ["method", "path"],
     buckets=LATENCY_BUCKETS_SECONDS,
 )
+HTTP_REQUESTS_IN_PROGRESS = Gauge(
+    "churn_http_requests_in_progress",
+    "Requisições HTTP em processamento simultâneo (saturação).",
+    ["method", "path"],
+)
+HTTP_REQUEST_SIZE_BYTES = Histogram(
+    "churn_http_request_size_bytes",
+    "Tamanho do corpo das requisições HTTP em bytes.",
+    ["path"],
+    buckets=PAYLOAD_BYTES_BUCKETS,
+)
+HTTP_RESPONSE_SIZE_BYTES = Histogram(
+    "churn_http_response_size_bytes",
+    "Tamanho do corpo das respostas HTTP em bytes.",
+    ["path"],
+    buckets=PAYLOAD_BYTES_BUCKETS,
+)
+
+# --- Camada ML (Inferência, Saúde do Modelo, Score Drift e Data Drift) ---
+MODEL_LOADED_GAUGE = Gauge(
+    "churn_model_loaded",
+    "Indica se o modelo campeão está carregado em memória (1 = sim, 0 = não).",
+)
+MODEL_LOAD_DURATION_SECONDS = Gauge(
+    "churn_model_load_duration_seconds",
+    "Tempo gasto no último carregamento do modelo campeão em segundos.",
+)
+MODEL_INFO_GAUGE = Gauge(
+    "churn_model_info",
+    "Metadados estáticos do modelo campeão carregado.",
+    ["model_name", "model_class", "model_version", "threshold"],
+)
+MODEL_OFFLINE_METRIC = Gauge(
+    "churn_offline_metric",
+    "Métricas de referência offline (CV e teste) do modelo campeão.",
+    ["model_name", "split", "metric"],
+)
+MODEL_ERRORS_TOTAL = Counter(
+    "churn_model_errors_total",
+    "Total de erros operacionais na carga ou inferência do modelo.",
+    ["error_type"],
+)
+INFERENCE_DURATION_SECONDS = Histogram(
+    "churn_inference_duration_seconds",
+    "Latência pura da inferência do modelo (predict_proba) em segundos.",
+    ["model_name"],
+    buckets=LATENCY_BUCKETS_SECONDS,
+)
 PREDICTIONS_TOTAL = Counter(
     "churn_predictions_total",
     "Total de predições de churn servidas por faixa de risco e classe.",
@@ -37,17 +89,28 @@ PREDICTIONS_TOTAL = Counter(
 )
 PREDICTION_PROBABILITY = Histogram(
     "churn_prediction_probability",
-    "Distribuição das probabilidades de churn servidas (monitoramento de drift).",
+    "Distribuição das probabilidades de churn servidas (monitoramento de score drift).",
     buckets=PROBABILITY_BUCKETS,
 )
-MODEL_LOADED_GAUGE = Gauge(
-    "churn_model_loaded",
-    "Indica se o modelo campeão está carregado em memória (1 = sim, 0 = não).",
+INPUT_TENURE_MONTHS = Histogram(
+    "churn_input_feature_tenure_months",
+    "Distribuição de tenure (meses) recebida em produção (monitoramento de data drift).",
+    buckets=TENURE_BUCKETS,
 )
-MODEL_ERRORS_TOTAL = Counter(
-    "churn_model_errors_total",
-    "Total de erros operacionais na carga ou inferência do modelo.",
-    ["error_type"],
+INPUT_MONTHLY_CHARGES = Histogram(
+    "churn_input_feature_monthly_charges",
+    "Distribuição de MonthlyCharges recebida em produção (monitoramento de data drift).",
+    buckets=MONTHLY_CHARGES_BUCKETS,
+)
+INPUT_CONTRACT_TOTAL = Counter(
+    "churn_input_contract_total",
+    "Contagem de tipos de contrato recebidos em produção (top-1 feature de drift).",
+    ["contract"],
+)
+INPUT_INTERNET_SERVICE_TOTAL = Counter(
+    "churn_input_internet_service_total",
+    "Contagem de serviços de internet recebidos em produção (top-2 feature de drift).",
+    ["internet_service"],
 )
 
 
@@ -174,11 +237,57 @@ class LatencyTracker:
 tracker = LatencyTracker()
 
 
-def observe_http_request(method: str, path: str, status_code: int, duration_seconds: float) -> None:
+def observe_http_request(
+    method: str,
+    path: str,
+    status_code: int,
+    duration_seconds: float,
+    request_size_bytes: int | None = None,
+    response_size_bytes: int | None = None,
+) -> None:
     """Atualiza métricas Prometheus e janela em memória para uma requisição HTTP."""
     HTTP_REQUESTS_TOTAL.labels(method=method, path=path, status_code=str(status_code)).inc()
     HTTP_REQUEST_DURATION_SECONDS.labels(method=method, path=path).observe(duration_seconds)
+    if request_size_bytes is not None and request_size_bytes >= 0:
+        HTTP_REQUEST_SIZE_BYTES.labels(path=path).observe(request_size_bytes)
+    if response_size_bytes is not None and response_size_bytes >= 0:
+        HTTP_RESPONSE_SIZE_BYTES.labels(path=path).observe(response_size_bytes)
     tracker.record_request(path=path, status_code=status_code, duration_ms=duration_seconds * 1000)
+
+
+def observe_model_loaded(
+    metadata: dict[str, Any],
+    model_version: str,
+    load_seconds: float,
+) -> None:
+    """Publica estado do modelo, tempo de carga e métricas offline de referência."""
+    model_name = str(metadata.get("champion_model", "unknown"))
+    model_class = str(metadata.get("model_class", "unknown"))
+    threshold = float(metadata.get("optimal_threshold", config.DEFAULT_THRESHOLD))
+
+    MODEL_LOADED_GAUGE.set(1)
+    MODEL_LOAD_DURATION_SECONDS.set(load_seconds)
+    MODEL_INFO_GAUGE.labels(
+        model_name=model_name,
+        model_class=model_class,
+        model_version=model_version,
+        threshold=f"{threshold:.2f}",
+    ).set(1)
+    MODEL_OFFLINE_METRIC.labels(model_name=model_name, split="config", metric="threshold").set(
+        threshold
+    )
+
+    for split_key, split_label in (
+        ("cv_metrics", "cv"),
+        ("test_metrics_optimal_threshold", "test_optimal"),
+    ):
+        metrics_map = metadata.get(split_key)
+        if isinstance(metrics_map, dict):
+            for metric_name, value in metrics_map.items():
+                if isinstance(value, (int, float)):
+                    MODEL_OFFLINE_METRIC.labels(
+                        model_name=model_name, split=split_label, metric=metric_name
+                    ).set(float(value))
 
 
 def observe_prediction(
@@ -186,14 +295,29 @@ def observe_prediction(
     prediction: bool,
     risk_level: str,
     model_name: str,
+    inference_seconds: float | None = None,
+    features: dict[str, Any] | None = None,
 ) -> None:
-    """Atualiza métricas Prometheus e agregados de negócio para uma inferência."""
+    """Atualiza métricas Prometheus de inferência, score drift e data drift."""
     PREDICTIONS_TOTAL.labels(
         risk_level=risk_level,
         prediction=str(prediction).lower(),
         model_name=model_name,
     ).inc()
     PREDICTION_PROBABILITY.observe(probability)
+    if inference_seconds is not None and inference_seconds >= 0:
+        INFERENCE_DURATION_SECONDS.labels(model_name=model_name).observe(inference_seconds)
+    if features:
+        if "tenure" in features:
+            INPUT_TENURE_MONTHS.observe(float(features["tenure"]))
+        if "MonthlyCharges" in features:
+            INPUT_MONTHLY_CHARGES.observe(float(features["MonthlyCharges"]))
+        if "Contract" in features:
+            INPUT_CONTRACT_TOTAL.labels(contract=str(features["Contract"])).inc()
+        if "InternetService" in features:
+            INPUT_INTERNET_SERVICE_TOTAL.labels(
+                internet_service=str(features["InternetService"])
+            ).inc()
     tracker.record_prediction(risk_level=risk_level, churn_prediction=prediction)
 
 
