@@ -1,0 +1,56 @@
+{
+  "champion_model": "random_forest",
+  "model_class": "RandomForestClassifier",
+  "selection_metric": "cv_roc_auc",
+  "optimal_threshold": 0.35,
+  "seed": 42,
+  "cv_folds": 5,
+  "n_train": 5634,
+  "n_test": 1409,
+  "feature_columns": [
+    "SeniorCitizen",
+    "tenure",
+    "MonthlyCharges",
+    "TotalCharges",
+    "gender",
+    "Partner",
+    "Dependents",
+    "PhoneService",
+    "MultipleLines",
+    "InternetService",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+    "Contract",
+    "PaperlessBilling",
+    "PaymentMethod"
+  ],
+  "cv_metrics": {
+    "accuracy": 0.8035,
+    "precision": 0.6754,
+    "recall": 0.5037,
+    "f1": 0.5764,
+    "roc_auc": 0.8478,
+    "pr_auc": 0.6631
+  },
+  "test_metrics_default_threshold": {
+    "accuracy": 0.8055,
+    "precision": 0.6736,
+    "recall": 0.5187,
+    "f1": 0.5861,
+    "roc_auc": 0.8422,
+    "pr_auc": 0.6549
+  },
+  "test_metrics_optimal_threshold": {
+    "accuracy": 0.7693,
+    "precision": 0.5507,
+    "recall": 0.7112,
+    "f1": 0.6208,
+    "roc_auc": 0.8422,
+    "pr_auc": 0.6549
+  },
+  "trained_at_utc": "2026-11-30T00:25:55+00:00"
+}
