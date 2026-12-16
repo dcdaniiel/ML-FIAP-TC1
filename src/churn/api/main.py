@@ -5,13 +5,18 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from functools import lru_cache
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
-from sklearn.pipeline import Pipeline
 
 from churn import __version__, config
+from churn.api.dependencies import (
+    clear_model_cache,
+    get_artifacts,
+    get_prediction_store,
+    refresh_drift_gauges,
+)
+from churn.api.middleware import observability_middleware
 from churn.api.schemas import (
     HIGH_RISK_EXAMPLE,
     LOW_RISK_EXAMPLE,
@@ -22,23 +27,18 @@ from churn.api.schemas import (
     MetricsSummaryResponse,
     PredictionResponse,
 )
-from churn.drift import PredictionStore, load_reference_profile
 from churn.observability import (
-    HTTP_REQUESTS_IN_PROGRESS,
-    MODEL_ERRORS_TOTAL,
-    MODEL_LOADED_GAUGE,
     configure_logging,
     log_event,
-    observe_drift_and_quality,
-    observe_http_request,
-    observe_model_loaded,
     observe_prediction,
     prometheus_payload,
     tracker,
 )
-from churn.predict import load_metadata, load_model, predict_one
+from churn.predict import predict_one
 
 logger = configure_logging()
+
+__all__ = ["app", "clear_model_cache", "run"]
 
 OPENAPI_TAGS = [
     {
@@ -56,77 +56,6 @@ OPENAPI_TAGS = [
 ]
 
 
-@lru_cache(maxsize=1)
-def _cached_artifacts(model_path_str: str) -> tuple[Pipeline, dict[str, Any]]:
-    """Mantém o pipeline e os metadados em memória entre requisições."""
-    start = time.perf_counter()
-    try:
-        model = load_model(config.MODEL_PATH)
-        metadata = load_metadata(config.MODEL_PATH.with_name("metadata.json"))
-    except FileNotFoundError as exc:
-        MODEL_LOADED_GAUGE.set(0)
-        MODEL_ERRORS_TOTAL.labels(error_type="model_not_found").inc()
-        log_event(
-            logger,
-            logging.ERROR,
-            "model_load_failed",
-            model_path=model_path_str,
-            error=str(exc),
-        )
-        raise
-
-    load_seconds = time.perf_counter() - start
-    load_ms = round(load_seconds * 1000, 3)
-    observe_model_loaded(metadata=metadata, model_version=__version__, load_seconds=load_seconds)
-    log_event(
-        logger,
-        logging.INFO,
-        "model_loaded",
-        model_path=model_path_str,
-        model_name=str(metadata.get("champion_model", "unknown")),
-        threshold=float(metadata.get("optimal_threshold", config.DEFAULT_THRESHOLD)),
-        load_ms=load_ms,
-    )
-    return model, metadata
-
-
-@lru_cache(maxsize=2)
-def _cached_store(db_path_str: str) -> PredictionStore:
-    """Mantém instância do PredictionStore por caminho de banco configurado."""
-    return PredictionStore(config.PREDICTION_STORE_PATH)
-
-
-def get_prediction_store() -> PredictionStore:
-    """Retorna o PredictionStore configurado atualmente."""
-    return _cached_store(str(config.PREDICTION_STORE_PATH))
-
-
-def get_reference_profile() -> dict[str, Any] | None:
-    """Carrega o perfil estatístico de referência junto ao modelo campeão."""
-    return load_reference_profile(config.MODEL_PATH.with_name("reference_profile.json"))
-
-
-def _refresh_drift_gauges(window_size: int = 1000) -> dict[str, Any]:
-    """Recalcula PSI e qualidade online e publica nos Gauges Prometheus."""
-    snapshot = get_prediction_store().compute_snapshot(
-        reference_profile=get_reference_profile(),
-        window_size=window_size,
-    )
-    observe_drift_and_quality(snapshot)
-    return snapshot
-
-
-def get_artifacts() -> tuple[Pipeline, dict[str, Any]]:
-    """Obtém o modelo e os metadados do caminho configurado atualmente."""
-    return _cached_artifacts(str(config.MODEL_PATH))
-
-
-def clear_model_cache() -> None:
-    """Limpa os caches em memória (útil para testes ou troca de modelo)."""
-    _cached_artifacts.cache_clear()
-    _cached_store.cache_clear()
-
-
 app = FastAPI(
     title="Churn Prediction API",
     version=__version__,
@@ -141,54 +70,7 @@ app = FastAPI(
 )
 
 
-@app.middleware("http")
-async def observability_middleware(request: Request, call_next) -> Response:
-    """Mede latência, saturação, tamanho de payload, X-Request-ID e emite log JSON."""
-    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
-    request.state.request_id = request_id
-    path = request.url.path
-    method = request.method
-    req_size = int(request.headers.get("content-length") or 0)
-    start = time.perf_counter()
-
-    if path != "/metrics":
-        HTTP_REQUESTS_IN_PROGRESS.labels(method=method, path=path).inc()
-    try:
-        response = await call_next(request)
-    finally:
-        if path != "/metrics":
-            HTTP_REQUESTS_IN_PROGRESS.labels(method=method, path=path).dec()
-
-    duration_seconds = time.perf_counter() - start
-    duration_ms = round(duration_seconds * 1000, 3)
-    resp_size = int(response.headers.get("content-length") or 0)
-
-    response.headers["X-Request-ID"] = request_id
-    response.headers["X-Process-Time-Ms"] = f"{duration_ms:.3f}"
-
-    if path != "/metrics":
-        observe_http_request(
-            method=method,
-            path=path,
-            status_code=response.status_code,
-            duration_seconds=duration_seconds,
-            request_size_bytes=req_size,
-            response_size_bytes=resp_size,
-        )
-        log_event(
-            logger,
-            logging.INFO if response.status_code < 400 else logging.WARNING,
-            "http_request",
-            request_id=request_id,
-            method=method,
-            path=path,
-            status_code=response.status_code,
-            duration_ms=duration_ms,
-            request_bytes=req_size,
-            response_bytes=resp_size,
-        )
-
-    return response
+app.middleware("http")(observability_middleware)
 
 
 @app.get(
@@ -319,7 +201,7 @@ def record_feedback(request: Request, feedback: FeedbackRequest) -> FeedbackResp
             detail=f"Predição '{feedback.prediction_id}' não encontrada.",
         )
 
-    _refresh_drift_gauges()
+    refresh_drift_gauges()
     log_event(
         logger,
         logging.INFO,
@@ -346,7 +228,7 @@ def monitoring_drift(
     window_size: int = Query(default=1000, ge=10, le=50000),
 ) -> dict[str, Any]:
     """Retorna PSI por score/feature contra o treino e métricas reais sobre rótulos recebidos."""
-    return _refresh_drift_gauges(window_size=window_size)
+    return refresh_drift_gauges(window_size=window_size)
 
 
 @app.get(
@@ -357,7 +239,7 @@ def monitoring_drift(
 )
 def metrics_prometheus() -> Response:
     """Endpoint coletado pelo Prometheus para alimentar os dashboards no Grafana."""
-    _refresh_drift_gauges()
+    refresh_drift_gauges()
     payload, content_type = prometheus_payload()
     return Response(content=payload, media_type=content_type)
 
