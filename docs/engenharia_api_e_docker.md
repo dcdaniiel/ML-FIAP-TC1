@@ -150,6 +150,6 @@ Este repositório inclui a infraestrutura como código completa em `infra/terraf
 | **Drift e qualidade online** | `src/churn/drift.py`, `models/reference_profile.json` | Calcula PSI (Score + Data Drift) sobre janela persistida em SQLite, fecha o loop de *ground truth* via `POST /feedback` e expõe `ROC-AUC`, `PR-AUC`, `Recall`, `F1` e `Brier` reais em `/monitoring/drift` e Prometheus |
 | **Observabilidade** | `src/churn/observability.py` | Logs JSON (`stdout`), percentis `p50`/`p80`/`p95`/`p99` (`/metrics/summary`) e métricas Prometheus (`/metrics`) |
 | **Inferência** | `src/churn/predict.py` | Carrega `models/model.joblib` e `models/metadata.json`, normaliza colunas, calcula probabilidade e classifica em risco `baixo`, `médio` ou `alto` |
-| **API REST** | `src/churn/api/main.py` | Expõe `/health`, `/predict`, `/metrics`, `/metrics/summary` e Swagger (`/docs`) com exemplos de alto e baixo risco |
-| **Testes** | `tests/test_*.py` | 27 testes automatizados (`pytest`) + linter (`ruff check .`) cobrindo dados, features, métricas, treino, bootstrap MLflow, inferência, API e observabilidade |
+| **API REST** | `src/churn/api/` (`main.py`, `routes.py`, `schemas.py`, `dependencies.py`, `middleware.py`) | Expõe `/health`, `/predict`, `/metrics`, `/metrics/summary` e Swagger (`/docs`) com exemplos de alto e baixo risco |
+| **Testes** | `tests/test_*.py` | 46 testes automatizados (`pytest`) + linter (`ruff check .`) cobrindo dados, features, métricas, treino, bootstrap MLflow, inferência, API e observabilidade |
 | **Container e monitoramento** | `Dockerfile`, `docker-compose.yml`, `monitoring/` | Stack isolada (`churn-net`) com API (`:8000`), MLflow UI (`:5001`, bootstrap automático), Prometheus (`:9090`) e Grafana (`:3000`) |
