@@ -88,8 +88,13 @@ docker run --rm -p 8000:8000 churn-api
 │   ├── mlflow_boot.py    # bootstrap automático dos experimentos e servidor MLflow
 │   ├── predict.py        # carga do modelo campeão e inferência
 │   ├── observability.py  # logs JSON, percentis de latência (p50–p99) e Prometheus
-│   └── api/main.py       # API FastAPI (/health, /predict, /feedback, /monitoring/drift, /metrics)
-├── tests/                # suíte automatizada com pytest (27 testes)
+│   └── api/              # API FastAPI (/health, /predict, /feedback, /monitoring/drift, /metrics)
+│       ├── main.py       # montagem do app, middleware e entry point
+│       ├── routes.py     # endpoints HTTP (APIRouter)
+│       ├── schemas.py    # contratos Pydantic de entrada/saída e exemplos do Swagger
+│       ├── dependencies.py # modelo em memória, PredictionStore e atualização de drift
+│       └── middleware.py # latência, X-Request-ID, métricas e logs JSON
+├── tests/                # suíte automatizada com pytest (46 testes)
 ├── Dockerfile            # imagem produtiva isolada (Python 3.12-slim, usuário não-root)
 └── docker-compose.yml    # stack completa: API + MLflow + Prometheus + Grafana
 ```
